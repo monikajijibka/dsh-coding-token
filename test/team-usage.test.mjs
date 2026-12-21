@@ -147,6 +147,12 @@ test('v7.30 reviewBudgetGate stops at 30 lead steps or 3M team tokens and fails 
 
 test('v7.30 team-usage --gate exits 0 for CONTINUE and 3 for STOP', () => {
   const fx = fixture()
+  // The CONTINUE case must have complete child accounting; an intentionally
+  // missing child is now treated as an unknown team total and correctly STOPs.
+  writeFileSync(join(fx.projcacheRoot, 'child-m1.json'), JSON.stringify({
+    version: 7,
+    record: { rows: { codingTokens: { val: { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 } } } },
+  }))
   const env = { ...process.env, CODING_TOKEN_SESSIONS_ROOT: fx.sessionsRoot, CODING_TOKEN_PROJCACHE_ROOT: fx.projcacheRoot }
   const runGate = (session, name) => {
     const outFile = join(fx.base, name)
