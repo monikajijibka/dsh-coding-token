@@ -639,5 +639,5 @@ test('v7.31 review guard error path retains active review state and fails closed
     },
   }
   assert.match(h.rawGuard(exec), /review budget STOP: token accounting failed/)
-  assert.equal(reads, 2, 'the catch path checks whether the tool is a review stop tool')
+  assert.equal(reads, 1, 'the catch path must not re-read a failing tool-name accessor')
 })
