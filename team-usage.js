@@ -8,7 +8,7 @@
 // assistant/message usage otherwise. Nothing is invented: a child with neither
 // source is reported in `missing` instead of being counted as zero.
 
-import { existsSync, readdirSync, statSync, openSync, readSync, closeSync, fstatSync } from 'node:fs'
+import { existsSync, readdirSync, statSync, lstatSync, openSync, readSync, closeSync, fstatSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -81,9 +81,15 @@ export function defaultRoots() {
 function num(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0 }
 
 function readBoundedFile(file, limit, label) {
+  const pathStat = lstatSync(file)
+  if (!pathStat.isFile()) throw new Error(`${label} is not a regular file`)
   const fd = openSync(file, 'r')
   try {
-    const size = fstatSync(fd).size
+    const openedStat = fstatSync(fd)
+    if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+      throw new Error(`${label} changed while opening; refusing to read it`)
+    }
+    const size = openedStat.size
     if (size > limit) throw new Error(`${label} exceeds size limit (${size} > ${limit} bytes)`)
     const buf = Buffer.alloc(size)
     let offset = 0
