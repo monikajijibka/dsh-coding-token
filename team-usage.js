@@ -38,6 +38,7 @@ export const MAX_LOG_DECOMPRESSED_BYTES = 128 * 1024 * 1024
 export const MAX_LOG_EVENTS = 250000
 export const MAX_LOG_LINE_BYTES = 1024 * 1024
 export const MAX_PROJCACHE_BYTES = 8 * 1024 * 1024
+export const MAX_TEAM_SUBAGENTS = 256
 
 export const CORE_BUCKETS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
 export const FULL_REVIEW_BUDGET = Object.freeze({ leadSteps: 30, teamTokens: 3000000 })
@@ -229,8 +230,19 @@ export function collectTeamUsage(opts = {}) {
   const subagents = []
   const missing = []
   const sources = {}
+  // Catalog events may be repeated as child metadata is updated. Count each
+  // child once, and cap unique children so a hostile parent log cannot trigger
+  // hundreds of thousands of filesystem scans.
+  const catalog = new Map()
+  let omittedSubagents = 0
   for (const e of events) {
     if (e.type !== 'subagent/catalog' || !e.data || !e.data.childId) continue
+    const childId = String(e.data.childId)
+    if (catalog.has(childId)) catalog.set(childId, e)
+    else if (catalog.size < MAX_TEAM_SUBAGENTS) catalog.set(childId, e)
+    else omittedSubagents++
+  }
+  for (const e of catalog.values()) {
     const name = String(e.data.name || e.data.childId)
     const childId = String(e.data.childId)
     let st = null
@@ -255,6 +267,7 @@ export function collectTeamUsage(opts = {}) {
     const elapsedSec = Number.isFinite(created) && ended !== null && ended >= created ? Math.round((ended - created) / 100) / 10 : null
     subagents.push({ name, childId, role, interrupted: interrupted.has(name), source, elapsedSec, ...st })
   }
+  if (omittedSubagents) missing.push({ name: `${omittedSubagents} additional subagent(s) omitted by safety limit`, childId: null, reason: `unique subagent limit is ${MAX_TEAM_SUBAGENTS}` })
   const members = [{ role: 'lead', state: lead, interrupted: false }, ...subagents.map(s => ({ role: s.role, state: s, interrupted: s.interrupted }))]
   const team = aggregateTeamUsage(members)
   const childCredits = subagents.reduce((a, s) => a + (s.credits === null ? 0 : s.credits), 0)
