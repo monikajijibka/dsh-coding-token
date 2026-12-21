@@ -31,7 +31,9 @@ export function checkBeforeResolve(registry, check, { ids = [CODING_PRESET_ID], 
   const patched = async function resolve(id, ...rest) {
     if (ids.includes(id ?? registry.defaultId)) {
       let timer
-      const timeout = new Promise(done => { timer = setTimeout(done, timeoutMs); timer.unref?.() })
+      // Keep the timeout referenced: otherwise a never-settling check can leave
+      // resolve() pending when the event loop has no other active handles.
+      const timeout = new Promise(done => { timer = setTimeout(done, timeoutMs) })
       try {
         await Promise.race([Promise.resolve().then(check).catch(() => {}), timeout])
       } finally {
