@@ -50,8 +50,10 @@ export const IMPLEMENT_BUDGET = Object.freeze({ leadSteps: 15, teamTokens: 15000
 export function reviewBudgetGate(usage, limits = FULL_REVIEW_BUDGET) {
   const rawSteps = usage && usage.lead ? usage.lead.calls : undefined
   const rawTokens = usage && usage.team ? usage.team.totalTokens : undefined
-  const leadSteps = Number.isFinite(rawSteps) ? rawSteps : null
-  const teamTokens = Number.isFinite(rawTokens) ? rawTokens : null
+  // Counters must be finite, non-negative safe integers. Treat malformed
+  // values as unavailable so the caller fails closed instead of undercounting.
+  const leadSteps = Number.isSafeInteger(rawSteps) && rawSteps >= 0 ? rawSteps : null
+  const teamTokens = Number.isSafeInteger(rawTokens) && rawTokens >= 0 ? rawTokens : null
   const reasons = []
   if (leadSteps === null) reasons.push('lead.calls unavailable')
   else if (leadSteps >= limits.leadSteps) reasons.push(`lead steps ${leadSteps} >= ${limits.leadSteps}`)
