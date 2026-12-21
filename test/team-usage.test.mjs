@@ -195,7 +195,8 @@ test('team log parser rejects oversized lines, excessive records, and compressed
   assert.throws(() => parseEvents('x'.repeat(MAX_LOG_LINE_BYTES + 1)), /line exceeding the size limit/)
   const excessive = Array(MAX_LOG_EVENTS + 1).fill('{}').join('\n')
   assert.throws(() => parseEvents(excessive), /exceeds event count limit/)
-  assert.throws(() => parseEvents('{not-json}'), /malformed JSON record; refusing to undercount usage/)
+  assert.throws(() => parseEvents('{not-json}\n'), /malformed JSON record; refusing to undercount usage/, 'a malformed complete line is still rejected')
+  assert.deepEqual(parseEvents('{"type":"ok"}\n{"type":"still-writ'), [{ type: 'ok' }], 'only an unterminated trailing fragment is tolerated')
   const file = join(tmpdir(), 'teamusage-oversized-' + process.pid + '.log')
   writeFileSync(file, '')
   truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
@@ -253,12 +254,15 @@ test('team usage rejects path traversal in parent and child session ids', () => 
 })
 
 
-test('usage storage reader rejects symlinks and special files', () => {
+test('usage storage reader rejects symlinks and special files', (t) => {
   const target = join(tmpdir(), 'teamusage-target-' + process.pid + '.log')
   const link = join(tmpdir(), 'teamusage-link-' + process.pid + '.log')
   writeFileSync(target, JSON.stringify({ type: 'session' }) + '\n')
   try {
-    symlinkSync(target, link)
+    try { symlinkSync(target, link) } catch (error) {
+      if (error && ['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS'].includes(error.code)) { t.skip('symlink creation is not permitted in this environment'); return }
+      throw error
+    }
     assert.throws(() => readLogText(link), /not a regular file/)
   } finally {
     try { unlinkSync(link) } catch {}

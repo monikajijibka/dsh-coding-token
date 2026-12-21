@@ -838,3 +838,27 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - 需新会话实测：Coding 预设的 PTC 绑定里三工具是否真的可见并被模型使用（本次只验证策略与契约）。
 - 三者不属于已记录的 observed surface，契约不会校验它们的可见性；若宿主未来不再提供，只能靠实际会话发现。
 - 本次不包含 `.scratch` 临时目录识别（另议）。
+
+## 2026-12-21 v7.41（合入 fix/ptc-registry-fail-closed 安全加固并修复审查阻塞项）
+
+### 依据与范围
+- 审查远程分支 `fix/ptc-registry-fail-closed`（固定点 `9a902a86be178f1cdf9fdcc6e91c527aa2e2fcf7`，20 commits，12 文件 +425/−75）：PTC root 不再回退到未过滤的官方 root；team-usage 日志/投影改为有界 fd 读取、拒绝符号链接与非普通文件、路径段校验、catalog 去重与上限；work-state 语义字段按不可信 JSON 渲染；新增 GitHub Actions 测试 workflow。
+- 审查发现两个功能回归：`renderWorkState()` 在嵌入 `UNTRUSTED_WORK_STATE_JSON` 后仍对整个字符串 `clip(...,1500)`，状态较大时 JSON 被截断为非法；`mergeSemantic()` 的 handoff 白名单只保留 summary/files/invariants，丢掉 `references/handoff.md` 规定的 findings/locations/checks/risks。
+
+### 变更
+- **work-state.js**：`renderWorkState()` 不再截断已序列化的 JSON；按 `staleFacts → counterexamples → hypotheses → todos → reportedFacts → constraints → handoff` 的顺序从结构化数据里逐项缩减，直到整条 prompt ≤1500 字符，payload 始终可 `JSON.parse`。handoff 渲染补回 findings/files/locations/invariants/checks/risks。
+- **work-state.js**：`mergeSemantic()` 的 handoff 归一化保留 findings/locations/checks/risks（并逐个 bounded）；未知字段仍丢弃。
+- **team-usage.js**：`parseEvents()` 只容忍文本末尾无换行的未完成半行（实时日志正在追加）；任何完整坏行仍抛 `malformed JSON record; refusing to undercount usage`。
+- **测试**：work-state 增 2 条 v7.41 回归（最大字段量下 JSON 可解析；handoff 全字段保留与渲染）；team-usage 的 malformed 断言改为带换行完整行并新增尾部半行容忍断言；symlink 测试在无权限环境（EPERM/EACCES/ENOTSUP/ENOSYS）显式 skip。
+- **测试入口与 CI**：package.json `test` 恢复为 README 记录的 `node --test --test-isolation=none test/`（分支改成 `node --test` 会让本地沙箱 spawn 子进程 EPERM，且与 README 不一致）；workflow 的 node-version 由 22 改 24（Node 22 仅支持 `--experimental-test-isolation`）。
+- **文档**：README、CHANGELOG、VERIFICATION、MAINTENANCE 补齐本次安全加固与修复记录。
+
+### 验证
+- `npm test --silent` → **tests 196, pass 195, fail 0, skipped 1**（skip 为 Windows 沙箱不允许创建 symlink）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN（allow 29 不变）。
+- `git diff --check` → exit 0。
+- 未提交、未推送、未改远端 GitHub；本地工作树在 main 上叠加了分支 diff + 上述修复，待用户自行提交/推送。
+
+### 未验证/限制
+- 分支自带的测试在本机通过（1 skip），但未在 GitHub Actions 上实际运行（需推送后验证）。
+- `parseEvents` 对读到的末尾无换行坏片段选择容忍；若日志长期留下损坏尾行会被忽略，这是为实时追加保留的权衡。

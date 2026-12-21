@@ -122,15 +122,22 @@ export function parseEvents(text) {
   let records = 0
   while (offset < text.length) {
     const end = text.indexOf('\n', offset)
-    const stop = end < 0 ? text.length : end
+    const trailingFragment = end < 0
+    const stop = trailingFragment ? text.length : end
     const line = text.slice(offset, stop)
-    offset = end < 0 ? text.length : end + 1
+    offset = trailingFragment ? text.length : end + 1
     if (!line.trim()) continue
     // Bound work by input records, not successfully parsed JSON events. Otherwise
     // an attacker can force a full scan of millions of malformed lines.
     if (++records > MAX_LOG_EVENTS) throw new Error('session log exceeds event count limit')
     if (Buffer.byteLength(line, 'utf8') > MAX_LOG_LINE_BYTES) throw new Error('session log contains a line exceeding the size limit')
-    try { out.push(JSON.parse(line)) } catch { throw new Error('session log contains a malformed JSON record; refusing to undercount usage') }
+    try { out.push(JSON.parse(line)) } catch {
+      // v7.41: a live session log may be read while its final record is still
+      // being appended. Only an unterminated trailing fragment is tolerated;
+      // any malformed complete line is still a hard error (refuse to undercount).
+      if (trailingFragment) continue
+      throw new Error('session log contains a malformed JSON record; refusing to undercount usage')
+    }
   }
   return out
 }

@@ -31,6 +31,7 @@ DeepSeek Harness 的编码 Agent 预设与 Token 用量观测插件（bundle，�
 - **v7.38 证据化收口**：门禁/用量/差异检测同时识别 `pwsh` 与 `run_code`（含字符串参数）的脚本文本；修复回合（code-implement/team-coding）有独立预算门（15 步 / 1.5M + 3 步收尾）；fix-verify 需在编辑后真正跑过 diff 复核才算完成，仅加载 skill 不再清除；check-ledger/verify-quotes 需结果通过（`ledger: OK`、`summary: N pass, 0 fail`）才算完成；收尾期若义务未完成则同时拒绝 spawn/wait，并在宽限耗尽时要求最终报告列出未完成项。
 - **v7.39 判定收紧**：脚本“执行”统一要求调用形状（`node`/`npx` + 脚本路径），`Get-Content`/`Select-String`/注释提及不再算执行，`npx team-usage.js` 可识别；diff 复核证据只认脚本工具，`apply_patch` 补丁正文里出现 `git diff` 不再清除 fix-verify；check-ledger 需 `ledger: OK (findings <数字>` 才算通过（读源码文本不算）；删除 `isCodeReviewSkillEvent` 死代码。
 - **v7.40 宿主工具适配**：`sessions_list` / `sessions_read` / `sessions_search` 从拒绝列表移入 Coding 白名单，读取其他会话不再需要手工解压存档；`session_send_message` 仍被拒。上游契约不变（`check:upstream` OK、0 WARN）。
+- **v7.41 安全加固与审查修复**：合入 `fix/ptc-registry-fail-closed`（PTC root 不再回退到未过滤官方 root；日志/投影有界读取、拒绝符号链接与路径穿越、catalog 去重与上限；work-state 按不可信 JSON 渲染）并修复其两个回归（`renderWorkState` 缩减结构化字段以保证 payload 合法 JSON ≤1500 字符；handoff 保留 findings/files/locations/invariants/checks/risks）。`parseEvents` 仅容忍末尾未写完的半行；新增 GitHub Actions 测试 workflow（Node 24，`npm test`）。
 - **子代理时间账（v7.28）**：`team-usage.js` 为每个子代理输出 `elapsedSec`（catalog 创建→最后执行事件的墙钟跨度，忽略 `plugin:*` 更新，缺日志为 null）与总/平均/最慢/中断耗时汇总；这是墙钟跨度，可能包含等待与空闲间隔，不等于纯执行时间。
 
 以上改动仅在 `coding` 预设范围内生效，不影响同一 profile 中的其他预设。

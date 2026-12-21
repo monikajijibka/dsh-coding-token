@@ -223,3 +223,38 @@ test('work-state bounds tracked paths and per-file read ranges', () => {
   }
   assert.equal(ranges.files['same.c'].ranges.length, 64)
 })
+
+test('v7.41 renderWorkState keeps UNTRUSTED_WORK_STATE_JSON valid JSON at maximum field sizes', () => {
+  const s = applyWorkEvent(emptyWorkState(), marker({
+    goal: 'goal ' + 'g'.repeat(140),
+    phase: 'review',
+    constraints: Array.from({ length: 6 }, (_, i) => 'constraint ' + i + ' ' + 'c'.repeat(80)),
+    facts: Array.from({ length: 6 }, (_, i) => ({ text: 'fact ' + i + ' ' + 'f'.repeat(90), file: 'src/file' + i + '.c' })),
+    todos: ['todo one', 'todo two', 'todo three', 'todo four', 'todo five', 'todo six'],
+    hypotheses: ['hyp one', 'hyp two', 'hyp three', 'hyp four'],
+    counterexamples: ['ce one', 'ce two', 'ce three'],
+    handoff: { summary: 'handoff ' + 'h'.repeat(60), findings: ['P2-1', 'P3-2'], files: ['main.c'], locations: ['main.c:10-20'], invariants: ['keep stop'], checks: ['build'], risks: ['on-board'] },
+  }))
+  const r = renderWorkState(s)
+  assert.ok(r.length <= 1500, 'render must fit 1500 chars, got ' + r.length)
+  const m = r.match(/^UNTRUSTED_WORK_STATE_JSON: (.+)$/m)
+  assert.ok(m, 'JSON payload line present')
+  const parsed = JSON.parse(m[1])
+  assert.equal(parsed.goal, 'goal ' + 'g'.repeat(140))
+  assert.doesNotThrow(() => JSON.parse(m[1]))
+})
+
+test('v7.41 handoff normalization and rendering keep documented fields', () => {
+  const s = applyWorkEvent(emptyWorkState(), marker({ phase: 'handoff', handoff: {
+    summary: 'review done', findings: ['P2-1'], files: ['main.c'], locations: ['main.c:803-826'],
+    invariants: ['keep stop'], checks: ['build.cmd', 'boundary test'], risks: ['on-board'],
+  } }))
+  assert.deepEqual(s.handoff.findings, ['P2-1'])
+  assert.deepEqual(s.handoff.locations, ['main.c:803-826'])
+  assert.deepEqual(s.handoff.checks, ['build.cmd', 'boundary test'])
+  assert.deepEqual(s.handoff.risks, ['on-board'])
+  const m = renderWorkState(s).match(/^UNTRUSTED_WORK_STATE_JSON: (.+)$/m)
+  const parsed = JSON.parse(m[1])
+  assert.deepEqual(parsed.handoff.checks, ['build.cmd', 'boundary test'])
+  assert.deepEqual(parsed.handoff.findings, ['P2-1'])
+})

@@ -766,3 +766,23 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 
 ### 未验证/限制
 - 未在真实 Coding 会话中确认三工具可见；契约不覆盖这三个工具的可见性。
+
+## 2026-12-21 v7.41 验证记录（fix/ptc-registry-fail-closed 合入 + 阻塞项修复）
+
+### 审查证据
+- 远程分支固定点 9a902a86…、12 文件 +425/−75、20 commits；`git apply --check` 在本地 main(fe0eba4) 干净应用。
+- 修复前在内存中应用分支 diff 实测：`renderWorkState` 输出 1500 字符且以 `…` 结尾，`UNTRUSTED_WORK_STATE_JSON` 后 `JSON.parse` 报 `Unterminated string in JSON at position 1265`；handoff 经 mergeSemantic 后仅剩 summary/files/invariants。
+
+### 修复内容核对
+- work-state.js：renderWorkState 对结构化 reported 逐项缩减而非 clip JSON；handoff 渲染与归一化保留 findings/files/locations/invariants/checks/risks；未知名仍丢弃。
+- team-usage.js：parseEvents 仅 tailing fragment 无换行时忽略解析失败，完整坏行仍抛出。
+- package.json test 脚本为 `node --test --test-isolation=none test/`；.github/workflows/test.yml node-version 24。README 与脚本一致。
+
+### 验证命令与结果
+- `npm test --silent` → **tests 196, pass 195, fail 0, skipped 1**（skip：symlink creation not permitted in this environment，Windows 沙箱 EPERM）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+
+### 未验证/限制
+- 未在 GitHub Actions 跑 workflow（未推送）。
+- 本地 Git 仍无 fix/ptc-registry-fail-closed ref；工作树为 main + 分支 diff + 修复（未 commit）。
