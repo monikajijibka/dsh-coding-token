@@ -607,3 +607,17 @@ test('v7.39 mentioning a script name is not executing it', () => {
   h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'npx team-usage.js --workspace .' } })
   assert.equal(tu.text({ agent: { session: h.session } }), '', 'an npx invocation counts')
 })
+
+test('v7.31 review budget fails closed when team usage is unknown or collection throws', () => {
+  const unknown = budgetHarness(() => ({ team: { totalTokens: null } }))
+  unknown.emit('turn/start', { turn: 1 })
+  unknown.loadReview()
+  unknown.assistant()
+  assert.match(unknown.guard('subagent'), /review budget STOP.*team.totalTokens unavailable/)
+  const broken = budgetHarness(() => { throw new Error('log unreadable') })
+  broken.emit('turn/start', { turn: 1 })
+  broken.loadReview()
+  broken.assistant()
+  assert.match(broken.guard('subagent'), /review budget STOP: token accounting failed/)
+  assert.equal(broken.guard('read'), undefined, 'only review stop tools are blocked by accounting failure')
+})
