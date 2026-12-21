@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache } from '../team-usage.js'
+import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES } from '../team-usage.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const cli = join(here, '..', 'team-usage.js')
@@ -171,4 +171,12 @@ test('v7.34 collectTeamUsageCached reuses a fresh result within TTL and bypasses
   assert.notEqual(c, a, 'ttl 0 forces a fresh collect')
   assert.equal(c.team.totalTokens, a.team.totalTokens)
   clearTeamUsageCache()
+})
+
+test('team log parser rejects oversized lines and compressed files before parsing', () => {
+  assert.throws(() => parseEvents('x'.repeat(MAX_LOG_LINE_BYTES + 1)), /line exceeding the size limit/)
+  const file = join(tmpdir(), 'teamusage-oversized-' + process.pid + '.log')
+  writeFileSync(file, '')
+  truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
+  assert.throws(() => readLogText(file), /exceeds compressed size limit/)
 })
