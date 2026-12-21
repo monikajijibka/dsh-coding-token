@@ -281,10 +281,11 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
     }
   })
   ctx.tools.guard(exec => {
+    let state = null
     try {
       if (!exec) return undefined
       const session = exec.agent && exec.agent.session
-      const state = session && states.get(session)
+      state = session && states.get(session)
       if (!state || !(state.reviewActive || state.implementActive)) return undefined
       const budget = state.reviewActive ? SINGLE_REVIEW_BUDGET : IMPLEMENT_BUDGET
       const label = state.reviewActive ? 'single-review' : 'implement'
