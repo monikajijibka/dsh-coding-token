@@ -285,7 +285,7 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
     let toolName = null
     try {
       if (!exec) return undefined
-      toolName = toolName
+      toolName = exec.name
       const session = exec.agent && exec.agent.session
       state = session && states.get(session)
       if (!state || !(state.reviewActive || state.implementActive)) return undefined
