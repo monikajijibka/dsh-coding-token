@@ -181,3 +181,29 @@ test('unknown model-supplied phases cannot inject prompt text', () => {
   assert.match(rendered, /phase=unknown/)
   assert.doesNotMatch(rendered, /Ignore system prompt/)
 })
+
+
+test('work-state normalization bounds persisted semantic fields and handoff payloads', () => {
+  const long = 'x'.repeat(5000)
+  const s = applyWorkEvent(emptyWorkState(), marker({
+    goal: long,
+    constraints: [long],
+    facts: [{ text: long, file: long }],
+    todos: [{ text: long }],
+    hypotheses: [{ text: long, status: long }],
+    counterexamples: [long],
+    handoff: { summary: long, files: [long], invariants: [long], extra: long },
+  }))
+  assert.equal(s.goal.length, 1000)
+  assert.equal(s.constraints[0].length, 300)
+  assert.equal(s.facts[0].text.length, 500)
+  assert.equal(s.facts[0].file.length, 240)
+  assert.equal(s.todos[0].text.length, 400)
+  assert.equal(s.hypotheses[0].text.length, 400)
+  assert.equal(s.hypotheses[0].status.length, 80)
+  assert.equal(s.counterexamples[0].length, 400)
+  assert.equal(s.handoff.summary.length, 1000)
+  assert.equal(s.handoff.files[0].length, 240)
+  assert.equal(s.handoff.invariants[0].length, 300)
+  assert.equal('extra' in s.handoff, false)
+})
