@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_EVENTS } from '../team-usage.js'
+import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_EVENTS, MAX_PROJCACHE_BYTES } from '../team-usage.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const cli = join(here, '..', 'team-usage.js')
@@ -183,4 +183,14 @@ test('team log parser rejects oversized lines, excessive malformed records, and 
   writeFileSync(file, '')
   truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
   assert.throws(() => readLogText(file), /exceeds compressed size limit/)
+})
+
+
+test('team usage ignores an oversized projection cache instead of reading it', () => {
+  const fx = fixture()
+  const cache = join(fx.projcacheRoot, 'child-h1.json')
+  truncateSync(cache, MAX_PROJCACHE_BYTES + 1)
+  const res = collectTeamUsage({ sessionId: 'session-parent', roots: { sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot } })
+  assert.equal(res.subagents.some(s => s.name === 'hunter-a'), false)
+  assert.equal(res.missing.some(s => s.name === 'hunter-a'), true)
 })
