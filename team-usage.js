@@ -8,7 +8,7 @@
 // assistant/message usage otherwise. Nothing is invented: a child with neither
 // source is reported in `missing` instead of being counted as zero.
 
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync, openSync, readSync, closeSync, fstatSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -75,10 +75,26 @@ export function defaultRoots() {
 
 function num(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0 }
 
+function readBoundedFile(file, limit, label) {
+  const fd = openSync(file, 'r')
+  try {
+    const size = fstatSync(fd).size
+    if (size > limit) throw new Error(`${label} exceeds size limit (${size} > ${limit} bytes)`)
+    const buf = Buffer.alloc(size)
+    let offset = 0
+    while (offset < size) {
+      const n = readSync(fd, buf, offset, size - offset, offset)
+      if (n === 0) break
+      offset += n
+    }
+    return offset === size ? buf : buf.subarray(0, offset)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 export function readLogText(file) {
-  const size = statSync(file).size
-  if (size > MAX_LOG_COMPRESSED_BYTES) throw new Error(`session log exceeds compressed size limit (${size} > ${MAX_LOG_COMPRESSED_BYTES} bytes)`)
-  const buf = readFileSync(file)
+  const buf = readBoundedFile(file, MAX_LOG_COMPRESSED_BYTES, 'session log')
   let text
   if (buf.length >= 4 && buf[0] === 0x28 && buf[1] === 0xb5 && buf[2] === 0x2f && buf[3] === 0xfd) {
     text = zlib.zstdDecompressSync(buf, { maxOutputLength: MAX_LOG_DECOMPRESSED_BYTES }).toString('utf8')
@@ -133,9 +149,7 @@ function foldUsage(events) {
 }
 
 function stateFromProjcache(file) {
-  const size = statSync(file).size
-  if (size > MAX_PROJCACHE_BYTES) throw new Error(`session projection cache exceeds size limit (${size} > ${MAX_PROJCACHE_BYTES} bytes)`)
-  const j = JSON.parse(readFileSync(file, 'utf8'))
+  const j = JSON.parse(readBoundedFile(file, MAX_PROJCACHE_BYTES, 'session projection cache').toString('utf8'))
   const val = j && j.record && j.record.rows && j.record.rows.codingTokens && j.record.rows.codingTokens.val
   if (!val || typeof val !== 'object') return null
   const st = {}
