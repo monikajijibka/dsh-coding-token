@@ -641,3 +641,15 @@ test('v7.31 review guard error path retains active review state and fails closed
   assert.match(h.rawGuard(exec), /review budget STOP: token accounting failed/)
   assert.equal(reads, 1, 'the catch path must not re-read a failing tool-name accessor')
 })
+
+
+test('v7.31 review budget fails closed when team usage omits a child', () => {
+  const h = budgetHarness(() => ({
+    team: { totalTokens: 10 },
+    missing: [{ name: 'hunter-missing', reason: 'no readable child log' }],
+  }))
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  h.assistant()
+  assert.match(h.guard('subagent'), /review budget STOP.*team.totalTokens unavailable/)
+})
