@@ -37,6 +37,7 @@ export const MAX_LOG_COMPRESSED_BYTES = 32 * 1024 * 1024
 export const MAX_LOG_DECOMPRESSED_BYTES = 128 * 1024 * 1024
 export const MAX_LOG_EVENTS = 250000
 export const MAX_LOG_LINE_BYTES = 1024 * 1024
+export const MAX_PROJCACHE_BYTES = 8 * 1024 * 1024
 
 export const CORE_BUCKETS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
 export const FULL_REVIEW_BUDGET = Object.freeze({ leadSteps: 30, teamTokens: 3000000 })
@@ -129,6 +130,8 @@ function foldUsage(events) {
 }
 
 function stateFromProjcache(file) {
+  const size = statSync(file).size
+  if (size > MAX_PROJCACHE_BYTES) throw new Error(`session projection cache exceeds size limit (${size} > ${MAX_PROJCACHE_BYTES} bytes)`)
   const j = JSON.parse(readFileSync(file, 'utf8'))
   const val = j && j.record && j.record.rows && j.record.rows.codingTokens && j.record.rows.codingTokens.val
   if (!val || typeof val !== 'object') return null
