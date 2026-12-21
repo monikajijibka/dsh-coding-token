@@ -357,9 +357,10 @@ function budgetHarness(collector) {
   const assistant = () => emit('assistant/message', { message: { content: [{ type: 'tool-call', name: 'run_code' }] } })
   const loadReview = () => emit('tool/ptc-dispatch', { name: 'skill', arguments: { name: 'code-review' } })
   const guard = (name) => calls.guard[1]({ name, agent: { session } })
+  const rawGuard = (exec) => calls.guard[1](exec)
   const context = (calls.contexts ?? []).find(c => c.name === 'coding:review-prune-notice')
   const text = () => context ? context.text({ agent: { session } }) : ''
-  return { calls, session, listeners, emit, assistant, loadReview, guard, context, text }
+  return { calls, session, listeners, emit, assistant, loadReview, guard, rawGuard, context, text }
 }
 
 test('v7.36 budget guard: 25-step gate starts wrap-up; +3 extra steps then everything except interrupt is blocked', () => {
@@ -620,4 +621,23 @@ test('v7.31 review budget fails closed when team usage is unknown or collection 
   broken.assistant()
   assert.match(broken.guard('subagent'), /review budget STOP: token accounting failed/)
   assert.equal(broken.guard('read'), undefined, 'only review stop tools are blocked by accounting failure')
+})
+
+
+test('v7.31 review guard error path retains active review state and fails closed', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  h.assistant()
+  let reads = 0
+  const exec = {
+    agent: { session: h.session },
+    get name() {
+      reads += 1
+      if (reads === 1) throw new Error('simulated guard inspection failure')
+      return 'subagent'
+    },
+  }
+  assert.match(h.rawGuard(exec), /review budget STOP: token accounting failed/)
+  assert.equal(reads, 2, 'the catch path checks whether the tool is a review stop tool')
 })
