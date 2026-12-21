@@ -268,7 +268,7 @@ export function collectTeamUsage(opts = {}) {
   }
   for (const e of catalog.values()) {
     const rawName = typeof e.data.name === 'string' ? e.data.name : String(e.data.childId)
-    const name = rawName.slice(0, 120)
+    const name = rawName.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 120)
     const childId = String(e.data.childId)
     if (!safePathSegment(childId)) {
       missing.push({ name, childId, reason: 'invalid child session id; refusing path traversal' })
