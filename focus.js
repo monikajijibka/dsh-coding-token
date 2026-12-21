@@ -212,8 +212,11 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
     try {
       if (!session || typeof session.id !== 'string' || !session.id) return null
       const usage = collect({ sessionId: session.id })
+      // A partial sum is not a safe budget input: missing child logs/caches mean
+      // the real team total may be higher than the reported total.
+      if (Array.isArray(usage?.missing) && usage.missing.length > 0) return null
       const total = usage && usage.team && usage.team.totalTokens
-      return Number.isFinite(total) ? total : null
+      return Number.isSafeInteger(total) && total >= 0 ? total : null
     } catch (error) {
       warnOnce('review budget usage', error)
       return null
