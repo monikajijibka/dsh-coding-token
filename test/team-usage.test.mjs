@@ -200,3 +200,29 @@ test('team usage ignores an oversized projection cache instead of reading it', (
   assert.equal(res.subagents.some(s => s.name === 'hunter-a'), false)
   assert.equal(res.missing.some(s => s.name === 'hunter-a'), true)
 })
+
+
+test('team usage deduplicates repeated subagent catalog entries by child id', () => {
+  const fx = fixture()
+  appendFileSync(fx.parent, JSON.stringify({
+    type: 'subagent/catalog',
+    data: { childId: 'child-h1', name: 'hunter-a-renamed', childCreatedAt: 1000000 },
+  }) + '\n')
+  const res = collectTeamUsage({ sessionId: 'session-parent', roots: { sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot } })
+  assert.equal(res.subagents.length, 2)
+  assert.equal(res.team.totalTokens, 73)
+  assert.equal(res.subagents.some(s => s.childId === 'child-h1'), true)
+  assert.equal(res.subagents.filter(s => s.childId === 'child-h1').length, 1)
+})
+
+test('team usage caps unique subagent catalog processing and reports omitted entries', () => {
+  const fx = fixture()
+  const extras = Array.from({ length: MAX_TEAM_SUBAGENTS + 10 }, (_, i) => ({
+    type: 'subagent/catalog',
+    data: { childId: 'overflow-' + i, name: 'hunter-overflow-' + i, childCreatedAt: 1000000 },
+  }))
+  appendFileSync(fx.parent, extras.map(e => JSON.stringify(e)).join('\n') + '\n')
+  const res = collectTeamUsage({ sessionId: 'session-parent', roots: { sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot } })
+  assert.ok(res.missing.some(m => /omitted by safety limit/.test(m.name)))
+  assert.ok(res.missing.some(m => /unique subagent limit/.test(m.reason)))
+})
