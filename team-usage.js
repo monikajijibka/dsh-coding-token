@@ -103,7 +103,7 @@ export function parseEvents(text) {
     // an attacker can force a full scan of millions of malformed lines.
     if (++records > MAX_LOG_EVENTS) throw new Error('session log exceeds event count limit')
     if (Buffer.byteLength(line, 'utf8') > MAX_LOG_LINE_BYTES) throw new Error('session log contains a line exceeding the size limit')
-    try { out.push(JSON.parse(line)) } catch { /* tolerate partial lines */ }
+    try { out.push(JSON.parse(line)) } catch { throw new Error('session log contains a malformed JSON record; refusing to undercount usage') }
   }
   return out
 }
@@ -229,7 +229,7 @@ export function collectTeamUsage(opts = {}) {
     if (e.type === 'tool/ptc-dispatch' && e.data && e.data.name === 'interrupt_agent') {
       const a = e.data.arguments || {}
       const n = a.agent || a.name || a.subagent
-      if (typeof n === 'string' && n.trim()) interrupted.add(n.trim())
+      if (typeof n === 'string' && n.trim() && interrupted.size < MAX_TEAM_SUBAGENTS) interrupted.add(n.trim().slice(0, 128))
     }
   }
   const subagents = []
@@ -248,7 +248,8 @@ export function collectTeamUsage(opts = {}) {
     else omittedSubagents++
   }
   for (const e of catalog.values()) {
-    const name = String(e.data.name || e.data.childId)
+    const rawName = typeof e.data.name === 'string' ? e.data.name : String(e.data.childId)
+    const name = rawName.slice(0, 120)
     const childId = String(e.data.childId)
     if (!safePathSegment(childId)) {
       missing.push({ name, childId, reason: 'invalid child session id; refusing path traversal' })
