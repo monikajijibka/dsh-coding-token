@@ -282,8 +282,10 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
   })
   ctx.tools.guard(exec => {
     let state = null
+    let toolName = null
     try {
       if (!exec) return undefined
+      toolName = toolName
       const session = exec.agent && exec.agent.session
       state = session && states.get(session)
       if (!state || !(state.reviewActive || state.implementActive)) return undefined
@@ -297,16 +299,16 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
       if (turnGate.decision === 'STOP') {
         if (state.wrapAtStep === null) state.wrapAtStep = state.steps
         const allowance = budget.wrapUpSteps ?? 0
-        if (state.steps > state.wrapAtStep + allowance && exec.name !== 'interrupt_agent') {
+        if (state.steps > state.wrapAtStep + allowance && toolName !== 'interrupt_agent') {
           return `Coding ${label} budget STOP (v7.38): ${turnGate.reasons.join('; ')}; wrap-up allowance exhausted after ${allowance} extra steps. No more tool calls — write the final report now` + (missing.length ? ` and state that these obligations were NOT completed: ${missing.join(', ')}.` : '.')
         }
-        const blocked = REVIEW_EXPLORATION_TOOLS.has(exec.name) || (missing.length > 0 && REVIEW_STOP_TOOLS.has(exec.name))
+        const blocked = REVIEW_EXPLORATION_TOOLS.has(toolName) || (missing.length > 0 && REVIEW_STOP_TOOLS.has(toolName))
         if (blocked) {
           return `Coding ${label} budget STOP (v7.38): ${turnGate.reasons.join('; ')}. Stop exploring` + (missing.length ? ` and do not spawn/wait while obligations are missing (${missing.join(', ')})` : '') + `; use your ${allowance} wrap-up steps for the ledger/quote gates, team-usage and the final report.`
         }
       }
       if (!state.reviewActive) return undefined
-      if (!REVIEW_STOP_TOOLS.has(exec.name)) return undefined
+      if (!REVIEW_STOP_TOOLS.has(toolName)) return undefined
       const current = teamTotal(session)
       if (state.baselineTeamTokens === null && current !== null) state.baselineTeamTokens = current
       const spent = current !== null && state.baselineTeamTokens !== null ? Math.max(0, current - state.baselineTeamTokens) : null
@@ -315,7 +317,7 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
       return `Coding review budget STOP (v7.31): ${gate.reasons.join('; ')}. Do not spawn another agent or call wait_agent; use interrupt_agent for running children if needed, keep only CONFIRMED results, and report uncovered work.`
     } catch (error) {
       warnOnce('review budget guard', error)
-      return state?.reviewActive && REVIEW_STOP_TOOLS.has(exec.name)
+      return state?.reviewActive && (toolName === null || REVIEW_STOP_TOOLS.has(toolName))
         ? 'Coding review budget STOP: token accounting failed; do not spawn agents or wait for agents. Continue only with bounded wrap-up and report that usage could not be verified.'
         : undefined
     }
