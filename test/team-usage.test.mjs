@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_EVENTS, MAX_PROJCACHE_BYTES } from '../team-usage.js'
+import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_EVENTS, MAX_PROJCACHE_BYTES, MAX_TEAM_SUBAGENTS } from '../team-usage.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const cli = join(here, '..', 'team-usage.js')
