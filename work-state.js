@@ -41,9 +41,13 @@ export function emptyWorkState() {
 }
 
 function str(v) { return typeof v === 'string' ? v : '' }
-function strArr(v, cap = 12) {
+function boundedStr(v, max) {
+  const s = str(v).trim()
+  return s.length > max ? s.slice(0, max) : s
+}
+function strArr(v, cap = 12, maxLength = 500) {
   if (!Array.isArray(v)) return []
-  return v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()).slice(0, cap)
+  return v.filter(x => typeof x === 'string' && x.trim()).slice(0, cap).map(x => boundedStr(x, maxLength))
 }
 
 /** Extract {name, args} tool calls from a session event (native, PTC, or assistant block). */
@@ -91,31 +95,37 @@ function assistantReasoning(event) {
 function normFacts(v) {
   if (!Array.isArray(v)) return []
   return v.filter(f => f && typeof f === 'object' && str(f.text).trim()).slice(0, 16)
-    .map(f => ({ text: f.text.trim(), file: str(f.file), stale: false }))
+    .map(f => ({ text: boundedStr(f.text, 500), file: boundedStr(f.file, 240), stale: false }))
 }
 function normTodos(v) {
   if (!Array.isArray(v)) return []
   return v.filter(t => t && typeof t === 'object' && str(t.text).trim()).slice(0, 16)
-    .map(t => ({ text: t.text.trim(), done: t.done === true }))
+    .map(t => ({ text: boundedStr(t.text, 400), done: t.done === true }))
 }
 function normHyp(v) {
   if (!Array.isArray(v)) return []
   return v.filter(h => h && typeof h === 'object' && str(h.text).trim()).slice(0, 12)
-    .map(h => ({ text: h.text.trim(), status: str(h.status) }))
+    .map(h => ({ text: boundedStr(h.text, 400), status: boundedStr(h.status, 80) }))
 }
 
 /** Merge a semantic work-state marker into state (pure). Only present fields change. */
 export function mergeSemantic(state, m) {
   if (!m || typeof m !== 'object') return state
   const next = { ...state, active: true, updates: state.updates + 1, lastEvidenceStep: state.step }
-  if (str(m.goal).trim()) next.goal = m.goal.trim()
-  if (str(m.phase).trim()) next.phase = m.phase.trim()
-  if (Array.isArray(m.constraints)) next.constraints = strArr(m.constraints)
+  if (str(m.goal).trim()) next.goal = boundedStr(m.goal, 1000)
+  if (str(m.phase).trim()) next.phase = boundedStr(m.phase, 32)
+  if (Array.isArray(m.constraints)) next.constraints = strArr(m.constraints, 12, 300)
   if (Array.isArray(m.facts)) next.facts = normFacts(m.facts)
   if (Array.isArray(m.hypotheses)) next.hypotheses = normHyp(m.hypotheses)
-  if (Array.isArray(m.counterexamples)) next.counterexamples = strArr(m.counterexamples)
+  if (Array.isArray(m.counterexamples)) next.counterexamples = strArr(m.counterexamples, 12, 400)
   if (Array.isArray(m.todos)) next.todos = normTodos(m.todos)
-  if (m.handoff && typeof m.handoff === 'object') next.handoff = m.handoff
+  if (m.handoff && typeof m.handoff === 'object') {
+    next.handoff = {
+      summary: boundedStr(m.handoff.summary, 1000),
+      files: strArr(m.handoff.files, 12, 240),
+      invariants: strArr(m.handoff.invariants, 8, 300),
+    }
+  }
   return next
 }
 
