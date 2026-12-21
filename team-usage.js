@@ -33,6 +33,11 @@ export function collectTeamUsageCached(opts = {}, ttlMs = 1500) {
 }
 export function clearTeamUsageCache() { usageCache.clear() }
 
+export const MAX_LOG_COMPRESSED_BYTES = 32 * 1024 * 1024
+export const MAX_LOG_DECOMPRESSED_BYTES = 128 * 1024 * 1024
+export const MAX_LOG_EVENTS = 250000
+export const MAX_LOG_LINE_BYTES = 1024 * 1024
+
 export const CORE_BUCKETS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
 export const FULL_REVIEW_BUDGET = Object.freeze({ leadSteps: 30, teamTokens: 3000000 })
 /** v7.35: single-agent review budget gate (lead steps + lead tokens since review start). */
@@ -66,18 +71,31 @@ export function defaultRoots() {
 
 function num(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0 }
 
-function readLogText(file) {
+export function readLogText(file) {
+  const size = statSync(file).size
+  if (size > MAX_LOG_COMPRESSED_BYTES) throw new Error(`session log exceeds compressed size limit (${size} > ${MAX_LOG_COMPRESSED_BYTES} bytes)`)
   const buf = readFileSync(file)
+  let text
   if (buf.length >= 4 && buf[0] === 0x28 && buf[1] === 0xb5 && buf[2] === 0x2f && buf[3] === 0xfd) {
-    return zlib.zstdDecompressSync(buf).toString('utf8')
+    text = zlib.zstdDecompressSync(buf, { maxOutputLength: MAX_LOG_DECOMPRESSED_BYTES }).toString('utf8')
+  } else {
+    text = buf.toString('utf8')
   }
-  return buf.toString('utf8')
+  if (Buffer.byteLength(text, 'utf8') > MAX_LOG_DECOMPRESSED_BYTES) throw new Error('session log exceeds decompressed size limit')
+  return text
 }
 
-function parseEvents(text) {
+export function parseEvents(text) {
   const out = []
-  for (const line of text.split('\n')) {
+  let offset = 0
+  while (offset < text.length) {
+    const end = text.indexOf('\n', offset)
+    const stop = end < 0 ? text.length : end
+    const line = text.slice(offset, stop)
+    offset = end < 0 ? text.length : end + 1
     if (!line.trim()) continue
+    if (Buffer.byteLength(line, 'utf8') > MAX_LOG_LINE_BYTES) throw new Error('session log contains a line exceeding the size limit')
+    if (out.length >= MAX_LOG_EVENTS) throw new Error('session log exceeds event count limit')
     try { out.push(JSON.parse(line)) } catch { /* tolerate partial lines */ }
   }
   return out
