@@ -179,12 +179,11 @@ test('v7.34 collectTeamUsageCached reuses a fresh result within TTL and bypasses
   clearTeamUsageCache()
 })
 
-test('team log parser rejects oversized lines, excessive malformed records, and compressed files', () => {
+test('team log parser rejects oversized lines, excessive records, and compressed files', () => {
   assert.throws(() => parseEvents('x'.repeat(MAX_LOG_LINE_BYTES + 1)), /line exceeding the size limit/)
-  // Invalid JSON must still count toward the record limit; otherwise malformed
-  // input can consume unbounded parsing time without increasing out.length.
-  const malformed = Array(MAX_LOG_EVENTS + 1).fill('{').join('\n')
-  assert.throws(() => parseEvents(malformed), /exceeds event count limit/)
+  const excessive = Array(MAX_LOG_EVENTS + 1).fill('{}').join('\n')
+  assert.throws(() => parseEvents(excessive), /exceeds event count limit/)
+  assert.throws(() => parseEvents('{not-json}'), /malformed JSON record; refusing to undercount usage/)
   const file = join(tmpdir(), 'teamusage-oversized-' + process.pid + '.log')
   writeFileSync(file, '')
   truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
