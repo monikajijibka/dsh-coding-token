@@ -134,6 +134,12 @@ test('v7.30 reviewBudgetGate stops at 30 lead steps or 3M team tokens and fails 
   const missing = reviewBudgetGate({ lead: {}, team: {} })
   assert.equal(missing.decision, 'STOP')
   assert.deepEqual(missing.reasons, ['lead.calls unavailable', 'team.totalTokens unavailable'])
+  const negative = reviewBudgetGate({ lead: { calls: -1 }, team: { totalTokens: -100 } })
+  assert.equal(negative.decision, 'STOP')
+  assert.deepEqual(negative.reasons, ['lead.calls unavailable', 'team.totalTokens unavailable'])
+  const fractional = reviewBudgetGate({ lead: { calls: 1.5 }, team: { totalTokens: 2.25 } })
+  assert.equal(fractional.decision, 'STOP')
+  assert.deepEqual(fractional.reasons, ['lead.calls unavailable', 'team.totalTokens unavailable'])
 })
 
 test('v7.30 team-usage --gate exits 0 for CONTINUE and 3 for STOP', () => {
