@@ -285,10 +285,10 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
     let toolName = null
     try {
       if (!exec) return undefined
-      toolName = exec.name
       const session = exec.agent && exec.agent.session
       state = session && states.get(session)
       if (!state || !(state.reviewActive || state.implementActive)) return undefined
+      toolName = exec.name
       const budget = state.reviewActive ? SINGLE_REVIEW_BUDGET : IMPLEMENT_BUDGET
       const label = state.reviewActive ? 'single-review' : 'implement'
       const missing = missingObligations(state)
