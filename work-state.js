@@ -17,6 +17,9 @@ export const STATE_VERSION = 1
 export const STAGNATION_THRESHOLD = 4
 const CODING_SKILLS = new Set(['code-review', 'code-implement', 'team-coding'])
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch'])
+const MAX_TRACKED_PATHS = 512
+const MAX_READ_RANGES_PER_FILE = 64
+const MAX_TRACKED_PATH_LENGTH = 512
 
 export function emptyWorkState() {
   return {
@@ -131,7 +134,8 @@ export function mergeSemantic(state, m) {
 
 /** Mark facts that cite a changed file as stale (pure). */
 export function invalidateFile(state, path) {
-  if (!path) return state
+  if (typeof path !== 'string' || !path || path.length > MAX_TRACKED_PATH_LENGTH) return state
+  if (!Object.hasOwn(state.fileGen, path) && Object.keys(state.fileGen).length >= MAX_TRACKED_PATHS) return state
   const gen = (state.fileGen[path] ?? 0) + 1
   const facts = state.facts.map(f => (f.file && f.file === path) ? { ...f, stale: true } : f)
   return { ...state, fileGen: { ...state.fileGen, [path]: gen }, facts, lastEvidenceStep: state.step }
@@ -149,13 +153,14 @@ function rangesOverlap(a, b) {
   return a.start <= be && b.start <= ae
 }
 function recordRead(state, path, offset, limit) {
-  if (!path) return state
+  if (typeof path !== 'string' || !path || path.length > MAX_TRACKED_PATH_LENGTH) return state
+  if (!Object.hasOwn(state.files, path) && Object.keys(state.files).length >= MAX_TRACKED_PATHS) return state
   const gen = state.fileGen[path] ?? 0
   const prev = state.files[path]
   const prevRanges = prev && prev.gen === gen && Array.isArray(prev.ranges) ? prev.ranges : []
   const rng = readRange(offset, limit)
   const duplicate = prevRanges.some(r => r && rangesOverlap(r, rng))
-  const ranges = duplicate ? prevRanges : [...prevRanges, rng]
+  const ranges = duplicate || prevRanges.length >= MAX_READ_RANGES_PER_FILE ? prevRanges : [...prevRanges, rng]
   const files = { ...state.files, [path]: { reads: (prev ? prev.reads : 0) + 1, lastStep: state.step, gen, ranges } }
   return {
     ...state, files,
