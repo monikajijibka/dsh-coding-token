@@ -314,7 +314,9 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
       return `Coding review budget STOP (v7.31): ${gate.reasons.join('; ')}. Do not spawn another agent or call wait_agent; use interrupt_agent for running children if needed, keep only CONFIRMED results, and report uncovered work.`
     } catch (error) {
       warnOnce('review budget guard', error)
-      return undefined
+      return state?.reviewActive && REVIEW_STOP_TOOLS.has(exec.name)
+        ? 'Coding review budget STOP: token accounting failed; do not spawn agents or wait for agents. Continue only with bounded wrap-up and report that usage could not be verified.'
+        : undefined
     }
   })
   ctx.systemPrompt.context({
