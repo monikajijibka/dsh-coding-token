@@ -51,14 +51,16 @@ export const IMPLEMENT_BUDGET = Object.freeze({ leadSteps: 15, teamTokens: 15000
 export function reviewBudgetGate(usage, limits = FULL_REVIEW_BUDGET) {
   const rawSteps = usage && usage.lead ? usage.lead.calls : undefined
   const rawTokens = usage && usage.team ? usage.team.totalTokens : undefined
-  // Counters must be finite, non-negative safe integers. Treat malformed
-  // values as unavailable so the caller fails closed instead of undercounting.
+  const missing = Array.isArray(usage?.missing) ? usage.missing.length : 0
+  // Counters must be finite, non-negative safe integers. Incomplete child
+  // accounting is also unavailable: a partial team sum must never pass a budget.
   const leadSteps = Number.isSafeInteger(rawSteps) && rawSteps >= 0 ? rawSteps : null
-  const teamTokens = Number.isSafeInteger(rawTokens) && rawTokens >= 0 ? rawTokens : null
+  const teamTokens = missing === 0 && Number.isSafeInteger(rawTokens) && rawTokens >= 0 ? rawTokens : null
   const reasons = []
   if (leadSteps === null) reasons.push('lead.calls unavailable')
   else if (leadSteps >= limits.leadSteps) reasons.push(`lead steps ${leadSteps} >= ${limits.leadSteps}`)
-  if (teamTokens === null) reasons.push('team.totalTokens unavailable')
+  if (missing > 0) reasons.push(`team usage incomplete: ${missing} subagent(s) unavailable`)
+  else if (teamTokens === null) reasons.push('team.totalTokens unavailable')
   else if (teamTokens >= limits.teamTokens) reasons.push(`team tokens ${teamTokens} >= ${limits.teamTokens}`)
   return { decision: reasons.length ? 'STOP' : 'CONTINUE', leadSteps, teamTokens, limits: { ...limits }, reasons }
 }
