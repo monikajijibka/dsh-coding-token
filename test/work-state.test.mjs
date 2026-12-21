@@ -207,3 +207,19 @@ test('work-state normalization bounds persisted semantic fields and handoff payl
   assert.equal(s.handoff.invariants[0].length, 300)
   assert.equal('extra' in s.handoff, false)
 })
+
+
+test('work-state bounds tracked paths and per-file read ranges', () => {
+  let s = emptyWorkState()
+  for (let i = 0; i < 520; i++) {
+    s = applyWorkEvent(s, { type: 'tool/ptc-dispatch', data: { name: 'read', arguments: { file_path: 'file-' + i } } })
+  }
+  assert.equal(Object.keys(s.files).length, 512)
+  s = applyWorkEvent(s, { type: 'tool/ptc-dispatch', data: { name: 'read', arguments: { file_path: 'x'.repeat(513) } } })
+  assert.equal(Object.keys(s.files).length, 512)
+  let ranges = emptyWorkState()
+  for (let i = 0; i < 100; i++) {
+    ranges = applyWorkEvent(ranges, { type: 'tool/ptc-dispatch', data: { name: 'read', arguments: { file_path: 'same.c', offset: i * 10 + 1, limit: 5 } } })
+  }
+  assert.equal(ranges.files['same.c'].ranges.length, 64)
+})
