@@ -36,7 +36,8 @@ test('eval L1 long-task continuity: goal/constraints survive turns and compactio
   assert.deepEqual(s.constraints, ['keep fail-safe stop', 'do not change normal turn behavior'])
   assert.equal(s.phase, 'verify')
   const r = renderWorkState(s)
-  assert.match(r, /MUST NOT violate/)
+  assert.match(r, /UNTRUSTED_WORK_STATE_JSON:/)
+  assert.match(r, /\"constraints\"/)
   assert.match(r, /keep fail-safe stop/)
 })
 
@@ -60,7 +61,7 @@ test('eval L3 handoff: review->implement handoff survives into the edit phase', 
     skill('code-implement'),
   ])
   assert.ok(s.handoff)
-  assert.match(renderWorkState(s), /Handoff/)
+  assert.match(renderWorkState(s), /\"handoff\"/)
   assert.match(renderWorkState(s), /keep fail-safe stop/)
 })
 
