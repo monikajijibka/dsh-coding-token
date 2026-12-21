@@ -88,14 +88,17 @@ export function readLogText(file) {
 export function parseEvents(text) {
   const out = []
   let offset = 0
+  let records = 0
   while (offset < text.length) {
     const end = text.indexOf('\n', offset)
     const stop = end < 0 ? text.length : end
     const line = text.slice(offset, stop)
     offset = end < 0 ? text.length : end + 1
     if (!line.trim()) continue
+    // Bound work by input records, not successfully parsed JSON events. Otherwise
+    // an attacker can force a full scan of millions of malformed lines.
+    if (++records > MAX_LOG_EVENTS) throw new Error('session log exceeds event count limit')
     if (Buffer.byteLength(line, 'utf8') > MAX_LOG_LINE_BYTES) throw new Error('session log contains a line exceeding the size limit')
-    if (out.length >= MAX_LOG_EVENTS) throw new Error('session log exceeds event count limit')
     try { out.push(JSON.parse(line)) } catch { /* tolerate partial lines */ }
   }
   return out
