@@ -226,3 +226,17 @@ test('team usage caps unique subagent catalog processing and reports omitted ent
   assert.ok(res.missing.some(m => /omitted by safety limit/.test(m.name)))
   assert.ok(res.missing.some(m => /unique subagent limit/.test(m.reason)))
 })
+
+
+test('team usage rejects path traversal in parent and child session ids', () => {
+  const fx = fixture()
+  appendFileSync(fx.parent, JSON.stringify({
+    type: 'subagent/catalog',
+    data: { childId: '../../child-h1', name: 'hunter-escape', childCreatedAt: 1000000 },
+  }) + '\n')
+  const roots = { sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot }
+  assert.throws(() => collectTeamUsage({ sessionId: '../session-parent', roots }), /session log not found/)
+  const res = collectTeamUsage({ sessionId: 'session-parent', roots })
+  assert.ok(res.missing.some(m => m.name === 'hunter-escape' && /path traversal/.test(m.reason)))
+  assert.equal(res.team.totalTokens, 73, 'unsafe child id must not resolve another child cache')
+})
