@@ -157,7 +157,12 @@ function lastEventTime(events) {
   return t
 }
 
+function safePathSegment(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128 && value !== '.' && value !== '..' && /^[A-Za-z0-9._-]+$/.test(value)
+}
+
 function findSessionDir(sessionsRoot, sessionId) {
+  if (!safePathSegment(sessionId)) return null
   let wsDirs = []
   try { wsDirs = readdirSync(sessionsRoot, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) } catch { return null }
   for (const ws of wsDirs) {
@@ -245,6 +250,10 @@ export function collectTeamUsage(opts = {}) {
   for (const e of catalog.values()) {
     const name = String(e.data.name || e.data.childId)
     const childId = String(e.data.childId)
+    if (!safePathSegment(childId)) {
+      missing.push({ name, childId, reason: 'invalid child session id; refusing path traversal' })
+      continue
+    }
     let st = null
     let source = 'missing'
     let childEvents = null
