@@ -54,11 +54,29 @@ test('installFilteredRegistry mounts the filtered subclass with the official con
   assert.ok(result.root instanceof RecordingBase)
 })
 
-test('installFilteredRegistry falls back to the official plugin apply only when the module exports no class', () => {
+test('installFilteredRegistry fails closed when the module has no compatible registry class', () => {
   let called = 0
   const ctx = { logger: { warn() {} } }
-  const result = installFilteredRegistry(ctx, { keep: true }, { apply(ctxArg, config) { called += 1; assert.equal(config.keep, true) } })
-  assert.equal(result.mode, 'official-fallback')
-  assert.equal(called, 1)
-  assert.throws(() => installFilteredRegistry(ctx, {}, {}), /exports no PtcToolRegistry or apply/)
+  const officialOnly = { apply(ctxArg) { called += 1 } }
+  assert.throws(
+    () => installFilteredRegistry(ctx, { keep: true }, officialOnly),
+    /no compatible PtcToolRegistry; refusing to install an unfiltered PTC root/,
+  )
+  assert.equal(called, 0, 'the unfiltered official apply must never run')
+  assert.throws(
+    () => installFilteredRegistry(ctx, {}, {}),
+    /no compatible PtcToolRegistry; refusing to install an unfiltered PTC root/,
+  )
+})
+
+test('filtered PTC root fails closed when the host bindings API returns a non-array', () => {
+  class BrokenBase extends FakeBase {
+    bindings() { return { name: 'cua_run_code' } }
+  }
+  const Registry = createFilteredRegistryClass(BrokenBase, ['read'])
+  const root = new Registry({}, {})
+  assert.throws(
+    () => root.bindings('agent'),
+    /bindings\(\) must return an array; refusing to expose an unfiltered PTC surface/,
+  )
 })
