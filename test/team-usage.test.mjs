@@ -187,7 +187,7 @@ test('team log parser rejects oversized lines, excessive records, and compressed
   const file = join(tmpdir(), 'teamusage-oversized-' + process.pid + '.log')
   writeFileSync(file, '')
   truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
-  assert.throws(() => readLogText(file), /exceeds compressed size limit/)
+  assert.throws(() => readLogText(file), /exceeds size limit/)
 })
 
 
