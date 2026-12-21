@@ -140,6 +140,9 @@ test('v7.30 reviewBudgetGate stops at 30 lead steps or 3M team tokens and fails 
   const fractional = reviewBudgetGate({ lead: { calls: 1.5 }, team: { totalTokens: 2.25 } })
   assert.equal(fractional.decision, 'STOP')
   assert.deepEqual(fractional.reasons, ['lead.calls unavailable', 'team.totalTokens unavailable'])
+  const incomplete = reviewBudgetGate({ lead: { calls: 1 }, team: { totalTokens: 1 }, missing: [{ name: 'child', reason: 'unreadable' }] })
+  assert.equal(incomplete.decision, 'STOP')
+  assert.deepEqual(incomplete.reasons, ['team usage incomplete: 1 subagent(s) unavailable'])
 })
 
 test('v7.30 team-usage --gate exits 0 for CONTINUE and 3 for STOP', () => {
