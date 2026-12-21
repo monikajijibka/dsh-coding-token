@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES } from '../team-usage.js'
+import { collectTeamUsage, findRecentSession, reviewBudgetGate, collectTeamUsageCached, clearTeamUsageCache, parseEvents, readLogText, MAX_LOG_COMPRESSED_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_EVENTS } from '../team-usage.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const cli = join(here, '..', 'team-usage.js')
@@ -173,8 +173,12 @@ test('v7.34 collectTeamUsageCached reuses a fresh result within TTL and bypasses
   clearTeamUsageCache()
 })
 
-test('team log parser rejects oversized lines and compressed files before parsing', () => {
+test('team log parser rejects oversized lines, excessive malformed records, and compressed files', () => {
   assert.throws(() => parseEvents('x'.repeat(MAX_LOG_LINE_BYTES + 1)), /line exceeding the size limit/)
+  // Invalid JSON must still count toward the record limit; otherwise malformed
+  // input can consume unbounded parsing time without increasing out.length.
+  const malformed = Array(MAX_LOG_EVENTS + 1).fill('{').join('\n')
+  assert.throws(() => parseEvents(malformed), /exceeds event count limit/)
   const file = join(tmpdir(), 'teamusage-oversized-' + process.pid + '.log')
   writeFileSync(file, '')
   truncateSync(file, MAX_LOG_COMPRESSED_BYTES + 1)
