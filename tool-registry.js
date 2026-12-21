@@ -15,7 +15,10 @@ export function createFilteredRegistryClass(Base, allowedNames = allowedToolsFor
   return class CodingPtcToolRegistry extends Base {
     bindings(scope, toolStep) {
       const visible = super.bindings(scope, toolStep)
-      return Array.isArray(visible) ? visible.filter(definition => allowed.has(definition?.name)) : visible
+      if (!Array.isArray(visible)) {
+        throw new TypeError('PtcToolRegistry.bindings() must return an array; refusing to expose an unfiltered PTC surface')
+      }
+      return visible.filter(definition => allowed.has(definition?.name))
     }
   }
 }
@@ -29,14 +32,9 @@ export function installFilteredRegistry(ctx, config, module, allowedNames = allo
     const release = root.mountRoot()
     return { mode: 'filtered', root, release }
   }
-  // Unexpected module shape: run the official plugin as declared rather than leaving the preset without a PTC root.
-  const official = typeof module?.apply === 'function' ? module : module?.default
-  if (official && typeof official.apply === 'function') {
-    ctx.logger?.warn?.('coding-focus: filtered PTC root unavailable (unexpected host module shape); using the official PTC root unfiltered')
-    official.apply(ctx, config)
-    return { mode: 'official-fallback' }
-  }
-  throw new Error('host module @deepseek-ai/dsh-tool-registry-ptc exports no PtcToolRegistry or apply')
+  // Never fall back to the official unfiltered root: doing so would expose
+  // tools outside the Coding allow list through run_code's program bindings.
+  throw new Error('host module @deepseek-ai/dsh-tool-registry-ptc exports no compatible PtcToolRegistry; refusing to install an unfiltered PTC root')
 }
 
 export async function apply(ctx, config = {}) {
