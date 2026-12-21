@@ -619,7 +619,7 @@ test('v7.31 review budget fails closed when team usage is unknown or collection 
   broken.emit('turn/start', { turn: 1 })
   broken.loadReview()
   broken.assistant()
-  assert.match(broken.guard('subagent'), /review budget STOP: token accounting failed/)
+  assert.match(broken.guard('subagent'), /review budget STOP.*team.totalTokens unavailable/)
   assert.equal(broken.guard('read'), undefined, 'only review stop tools are blocked by accounting failure')
 })
 
