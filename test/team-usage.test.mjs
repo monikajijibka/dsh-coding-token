@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync, truncateSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync, truncateSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -143,6 +143,9 @@ test('v7.30 reviewBudgetGate stops at 30 lead steps or 3M team tokens and fails 
   const incomplete = reviewBudgetGate({ lead: { calls: 1 }, team: { totalTokens: 1 }, missing: [{ name: 'child', reason: 'unreadable' }] })
   assert.equal(incomplete.decision, 'STOP')
   assert.deepEqual(incomplete.reasons, ['team usage incomplete: 1 subagent(s) unavailable'])
+  const malformedMissing = reviewBudgetGate({ lead: { calls: 1 }, team: { totalTokens: 1 }, missing: 'unknown' })
+  assert.equal(malformedMissing.decision, 'STOP')
+  assert.deepEqual(malformedMissing.reasons, ['team usage missing-list unavailable'])
 })
 
 test('v7.30 team-usage --gate exits 0 for CONTINUE and 3 for STOP', () => {
@@ -247,4 +250,18 @@ test('team usage rejects path traversal in parent and child session ids', () => 
   const res = collectTeamUsage({ sessionId: 'session-parent', roots })
   assert.ok(res.missing.some(m => m.name === 'hunter-escape' && /path traversal/.test(m.reason)))
   assert.equal(res.team.totalTokens, 73, 'unsafe child id must not resolve another child cache')
+})
+
+
+test('usage storage reader rejects symlinks and special files', () => {
+  const target = join(tmpdir(), 'teamusage-target-' + process.pid + '.log')
+  const link = join(tmpdir(), 'teamusage-link-' + process.pid + '.log')
+  writeFileSync(target, JSON.stringify({ type: 'session' }) + '\n')
+  try {
+    symlinkSync(target, link)
+    assert.throws(() => readLogText(link), /not a regular file/)
+  } finally {
+    try { unlinkSync(link) } catch {}
+    try { unlinkSync(target) } catch {}
+  }
 })
