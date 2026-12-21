@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test": "node --test --test-isolation=none test/",
+    "test": "node --test --test-isolation=none",
     "check:upstream": "node upstream-contract.js"
   },
   "description": "Focused coding Agent preset plus token-efficiency observability for DeepSeek Harness.",

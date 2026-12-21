@@ -850,7 +850,7 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - **work-state.js**：`mergeSemantic()` 的 handoff 归一化保留 findings/locations/checks/risks（并逐个 bounded）；未知字段仍丢弃。
 - **team-usage.js**：`parseEvents()` 只容忍文本末尾无换行的未完成半行（实时日志正在追加）；任何完整坏行仍抛 `malformed JSON record; refusing to undercount usage`。
 - **测试**：work-state 增 2 条 v7.41 回归（最大字段量下 JSON 可解析；handoff 全字段保留与渲染）；team-usage 的 malformed 断言改为带换行完整行并新增尾部半行容忍断言；symlink 测试在无权限环境（EPERM/EACCES/ENOTSUP/ENOSYS）显式 skip。
-- **测试入口与 CI**：package.json `test` 恢复为 README 记录的 `node --test --test-isolation=none test/`（分支改成 `node --test` 会让本地沙箱 spawn 子进程 EPERM，且与 README 不一致）；workflow 的 node-version 由 22 改 24（Node 22 仅支持 `--experimental-test-isolation`）。
+- **测试入口与 CI**：package.json `test` 恢复为 README 记录的 `node --test --test-isolation=none`（分支改成 `node --test` 会让本地沙箱 spawn 子进程 EPERM，且与 README 不一致）；workflow 的 node-version 由 22 改 24（Node 22 仅支持 `--experimental-test-isolation`）。
 - **文档**：README、CHANGELOG、VERIFICATION、MAINTENANCE 补齐本次安全加固与修复记录。
 
 ### 验证
@@ -862,3 +862,5 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 ### 未验证/限制
 - 分支自带的测试在本机通过（1 skip），但未在 GitHub Actions 上实际运行（需推送后验证）。
 - `parseEvents` 对读到的末尾无换行坏片段选择容忍；若日志长期留下损坏尾行会被忽略，这是为实时追加保留的权衡。
+
+- 2026-12-21 补：CI 首轮 run 50721224277（commit 93f78e8）在 Node 24 上失败：`node --test --test-isolation=none test/` 报 `ERR_UNSUPPORTED_DIR_IMPORT`（Node 26 才支持目录参数）。改为 `node --test --test-isolation=none`（默认测试发现），同步 README 与本版文档。

@@ -776,7 +776,7 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 ### 修复内容核对
 - work-state.js：renderWorkState 对结构化 reported 逐项缩减而非 clip JSON；handoff 渲染与归一化保留 findings/files/locations/invariants/checks/risks；未知名仍丢弃。
 - team-usage.js：parseEvents 仅 tailing fragment 无换行时忽略解析失败，完整坏行仍抛出。
-- package.json test 脚本为 `node --test --test-isolation=none test/`；.github/workflows/test.yml node-version 24。README 与脚本一致。
+- package.json test 脚本为 `node --test --test-isolation=none`；.github/workflows/test.yml node-version 24。README 与脚本一致。
 
 ### 验证命令与结果
 - `npm test --silent` → **tests 196, pass 195, fail 0, skipped 1**（skip：symlink creation not permitted in this environment，Windows 沙箱 EPERM）。
@@ -786,3 +786,5 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 ### 未验证/限制
 - 未在 GitHub Actions 跑 workflow（未推送）。
 - 本地 Git 仍无 fix/ptc-registry-fail-closed ref；工作树为 main + 分支 diff + 修复（未 commit）。
+
+- CI 首轮（93f78e8，run 50721224277）在 Node 24 的 “Run test suite” 失败：`ERR_UNSUPPORTED_DIR_IMPORT` — `test/` 目录参数在 Node 24 不被接受；改 `node --test --test-isolation=none`（默认发现）后本地 196（195 pass / 1 skip）通过，已重推。

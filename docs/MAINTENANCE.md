@@ -310,6 +310,6 @@
 - **renderWorkState 不能对已序列化 JSON 做 clip**：先构造 `reported` 对象逐项缩减（staleFacts/counterexamples/hypotheses/todos/reportedFacts/constraints/handoff 数组），再 `JSON.stringify`；整条 prompt ≤1500。新增状态 max 字段测试必须 `JSON.parse` payload。
 - **handoff 白名单**：`mergeSemantic` 与 `renderWorkState` 都要保留 `summary/findings/files/locations/invariants/checks/risks`（对应 references/handoff.md 示例）；只丢未知字段，字段值 bounded。
 - **parseEvents 尾部半行**：只容忍末尾无换行的未完成片段（实时日志追加）；完整坏行（有换行）必须 throw。改此规则同步 test/team-usage。
-- **测试脚本**：package.json 必须是 `node --test --test-isolation=none test/` 与 README 一致（沙箱/CI 都可用；默认隔离会 spawn 子进程，在本地沙箱 EPERM）。.github/workflows/test.yml 用 Node 24（Node 22 只有 experimental-test-isolation）。
+- **测试脚本**：package.json 必须是 `node --test --test-isolation=none` 与 README 一致（沙箱/CI 都可用；默认隔离会 spawn 子进程，在本地沙箱 EPERM）。.github/workflows/test.yml 用 Node 24（Node 22 只有 experimental-test-isolation）。
 - **文档同步**：分支 diff + 修复后必须在 CHANGELOG/VERIFICATION/MAINTENANCE/README 记 v7.41；不要出现 README 命令与 package.json 不一致。
 - **验证**：npm test 196（195 pass / 1 skipped symlink env）、check:upstream OK 0 WARN、git diff --check 0。未提交未推送；需自行提交分支/PR。

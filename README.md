@@ -140,7 +140,7 @@ Coding 预设中的 `coding-focus` 插件支持以下配置（在 `presets/codin
 ## 开发与测试
 
 ```sh
-node --test --test-isolation=none test/
+node --test --test-isolation=none
 ```
 
 测试覆盖统计折叠、投影与命令、客户端渲染、focus 正向允许清单/执行 guard/fail-open 回退、过滤 PTC root 绑定过滤、动态预设派生（继承官方新增/改名/配置、自有行替换、排除项、缺失自有行补齐）、发布器（首次派生、声明变化刷新、静态回退、last-good 恢复、超时检查与清理）、上游契约漂移、审查技能约束以及 `triage` / `check-ledger` / `verify-quotes` 脚本。`skills/code-review/*.mjs` 与 `upstream-contract.js` 不依赖任何第三方包，可直接用 `node` 运行；运行时 YAML 解析复用 DSH 安装自带的 `js-yaml`。
