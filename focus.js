@@ -309,7 +309,7 @@ function installReviewBudgetGuard(ctx, deps, warnOnce) {
       const current = teamTotal(session)
       if (state.baselineTeamTokens === null && current !== null) state.baselineTeamTokens = current
       const spent = current !== null && state.baselineTeamTokens !== null ? Math.max(0, current - state.baselineTeamTokens) : null
-      const gate = reviewBudgetGate({ lead: { calls: state.steps }, team: { totalTokens: spent === null ? 0 : spent } })
+      const gate = reviewBudgetGate({ lead: { calls: state.steps }, team: { totalTokens: spent } })
       if (gate.decision === 'CONTINUE') return undefined
       return `Coding review budget STOP (v7.31): ${gate.reasons.join('; ')}. Do not spawn another agent or call wait_agent; use interrupt_agent for running children if needed, keep only CONFIRMED results, and report uncovered work.`
     } catch (error) {
