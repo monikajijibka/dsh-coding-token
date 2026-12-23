@@ -415,3 +415,14 @@
 - **版本号来源**：目录探测读仓库 `HEAD/package.json` 的 `version`，所以要更新市场显示的版本，改 `package.json` 并推送即可（`0.1.0` → `0.2.0`）。
 - **面板「更新过」的日期**：显示的是 GitHub 的 `updated_at`（只在仓库元数据变化时更新，**代码推送不动它**）；有 GitHub Release 的条目则额外显示 `release.tag` 与 `publishedAt`。要日期准确就发 Release。
 - **发布物料**：`docs/RELEASE_NOTES_v0.2.0.md`（Release 正文）与 `docs/CATALOG_ENTRY_proposed.yml`（目录条目建议文案，改完提 PR 到 `awesome-dsh-plugin/awesome-dsh-plugin` 的 `data/plugins/monikajijibka__dsh-coding-token.yml`）。
+
+## 用 GitHub Release 分发（不走 npm，2026-12-23 v0.2.0 起）
+
+npm 官方已禁止 API 建号（`PUT /-/user/org.couchdb.user` 返回 403 “Account creation via legacy auth is unavailable”），网页注册页也可能被 Cloudflare 风控拦（本机实测 403）。所以本包走 **GitHub Release tarball** 分发：
+
+1. `npm pack --cache <临时目录>` 产出 `dsh-coding-token-0.2.0.tgz`（本机默认 npm-cache 目录 EPERM，必须指定 `--cache`）。
+2. 建 Release `v0.2.0` 并把 tgz 作为资产上传（tarball 名固定为 `dsh-coding-token-<version>.tgz`）。
+3. 安装：`dsh plugin --profile <profile> add https://github.com/monikajijibka/dsh-coding-token/releases/latest/download/dsh-coding-token-0.2.0.tgz`
+4. 插件市场目录条目加 `tarball:` 字段指向 **同一仓库** 的 `releases/latest/download/<file>.tgz`（市场会校验 tarball 的 owner/repo 必须等于条目的 url，且只有 `latest/download` 形状能被自动更新识别）。
+
+取 GitHub API token：本机 Git Credential Manager 可用，`git-credential-manager.exe get`（输入 `protocol=https\nhost=github.com\n`）会直接返回 password；不要用 `-c credential.helper=` 覆盖默认 helper，否则拿到的是空。注意 GitHub 账号名是 `monikajijibka`（三个 j 位置容易拼错，API 会返回 404 Not Found）。

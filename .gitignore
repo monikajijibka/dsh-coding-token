@@ -1,0 +1,2 @@
+# local npm pack artifacts (released via GitHub Release, not committed)
+*.tgz

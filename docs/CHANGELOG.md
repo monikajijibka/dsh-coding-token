@@ -1202,3 +1202,10 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - 包版本从 `0.1.0` 升到 `0.2.0`，内容为 v7.42–v7.55 的审查/实现链路加固（work-state 跨轮维护、账本归属绑定与 `--expect-triage`、改前快照与改后 diff review/team-usage 硬门、重复 skill 加载拦截、build 退出码核验、prune 重载封顶、同消息工具调用纪律、未完成审查兜底续跑、新增 `grill-me` 技能）。
 - 详见下方 v7.42–v7.55 各条目。
 - 发布说明文本见 `docs/RELEASE_NOTES_v0.2.0.md`；插件市场目录条目建议文案见 `docs/CATALOG_ENTRY_proposed.yml`。
+
+## 2026-12-23 v0.2.0 发布（GitHub Release 分发）
+
+- Release：https://github.com/monikajijibka/dsh-coding-token/releases/tag/v0.2.0 （含资产 `dsh-coding-token-0.2.0.tgz`，296,197 字节 / 42 文件）。
+- 安装：`dsh plugin --profile <profile> add https://github.com/monikajijibka/dsh-coding-token/releases/latest/download/dsh-coding-token-0.2.0.tgz`
+- 本版**不在 npm 上发布**（npm 已关闭 API 建号、网页注册被风控拦），插件市场目录条目改用 `tarball:` 指向本仓库 Release。
+- 详见 `docs/RELEASE_NOTES_v0.2.0.md` 与 `docs/CATALOG_ENTRY_proposed.yml`。
