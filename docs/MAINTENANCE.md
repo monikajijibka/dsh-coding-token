@@ -408,3 +408,10 @@
 - 两条 progress 文案与两条 work-state-missing 文案都含 `SAME assistant message that also calls the tools`；改文案时保留旧测试依赖的关键词（`started this turn with 5 tool steps and no visible text`、`last 5 tool steps had no visible assistant text`、`Honor an explicit request for silence`、`No fenced work-state JSON block has been emitted`、`Work-state was not updated in this turn`）。
 - `agent/turn-stopping` 现在有两个门：改后 fix-verify/team-usage 门（v7.52）与未完成审查门（v7.55，条件：reviewActive && !reportSeen && openTodos>0），共享 `state.stopSteers < 2`（每轮总上限 2）与 `coding-focus`/notice source；预算 wrap-up/STOP 时两者都不 steer。
 - `reportSeen` 由 `REPORT_MARKERS`（结果卡/报告标题）在助手可见文本里匹配；`openTodos` 从助手文本里的 ```work-state``` JSON 块解析 `todos[].done !== true` 计数。
+
+## 发布与插件市场（2026-12-23 v0.2.0 记录）
+
+- **市场不实时查 GitHub**：插件市场面板的仓库信息全部来自目录侧（`awesome-dsh-plugin`）的**每日探测**，结果发布为 `dsh-plugin-updates` 包；市场自己从不请求 GitHub（见 `dshmarket/lib/changelog.js`）。所以刚推的提交要等下一次探测才会出现在面板。
+- **版本号来源**：目录探测读仓库 `HEAD/package.json` 的 `version`，所以要更新市场显示的版本，改 `package.json` 并推送即可（`0.1.0` → `0.2.0`）。
+- **面板「更新过」的日期**：显示的是 GitHub 的 `updated_at`（只在仓库元数据变化时更新，**代码推送不动它**）；有 GitHub Release 的条目则额外显示 `release.tag` 与 `publishedAt`。要日期准确就发 Release。
+- **发布物料**：`docs/RELEASE_NOTES_v0.2.0.md`（Release 正文）与 `docs/CATALOG_ENTRY_proposed.yml`（目录条目建议文案，改完提 PR 到 `awesome-dsh-plugin/awesome-dsh-plugin` 的 `data/plugins/monikajijibka__dsh-coding-token.yml`）。
