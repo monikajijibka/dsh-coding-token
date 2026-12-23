@@ -1,6 +1,7 @@
 url: https://github.com/monikajijibka/dsh-coding-token
 name: monikajijibka/dsh-coding-token
 category: tools
+tarball: https://github.com/monikajijibka/dsh-coding-token/releases/latest/download/dsh-coding-token-0.2.0.tgz
 description:
   en: A focused coding Agent preset for DeepSeek Harness with token-usage observability and four built-in skills — evidence-based code-review, rollback-safe code-implement, multi-writer team-coding and grill-me — plus host-enforced review/implement budgets, work-state tracking and mechanical closeout gates.
   zh: 为 DeepSeek Harness 提供的专注编码 Agent 预设：带 Token 用量观测与四个内置技能（讲证据的 code-review、可回滚的 code-implement、多写范围协作的 team-coding、方案拷问 grill-me），并由宿主强制审查/实现预算、work-state 状态跟踪与收尾门禁。
