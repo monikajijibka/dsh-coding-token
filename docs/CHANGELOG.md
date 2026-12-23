@@ -1196,3 +1196,8 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - 未重启 DSH；新提醒措辞与 turn-stopping 兜底在真实会话中的效果未实测。
 - 兜底判定依赖助手文本里出现结果卡/报告标题标记（`REPORT_MARKERS`）与 work-state 的 `todos`；若模型用其他标题或把 todo 全标 done 而未真正完成，仍可能漏判。
 - 兜底最多 steer 2 次/轮，模型若连续两次都只发文字不调工具，第三个回合仍会以 `completed` 结束（与旧行为一致）。
+
+## 2026-12-23 v0.2.0（v7.42–v7.55 汇总发布）
+
+- 包版本从 `0.1.0` 升到 `0.2.0`，内容为 v7.42–v7.55 的审查/实现链路加固（work-state 跨轮维护、账本归属绑定与 `--expect-triage`、改前快照与改后 diff review/team-usage 硬门、重复 skill 加载拦截、build 退出码核验、prune 重载封顶、同消息工具调用纪律、未完成审查兜底续跑、新增 `grill-me` 技能）。
+- 详见下方 v7.42–v7.55 各条目。
