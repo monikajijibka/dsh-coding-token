@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync as readBytes } from 'node:fs'
-import { analyze, formatReport, buildLedgerSkeleton, writeLedgerSkeleton, enumerateScope } from '../skills/code-review/triage.mjs'
+import { analyze, formatReport, buildLedgerSkeleton, writeLedgerSkeleton, enumerateScope, parseCSources } from '../skills/code-review/triage.mjs'
 
 const header = [
   '#ifndef APP_H',
@@ -240,5 +240,61 @@ test('triage: v7.23 enumerateScope lists every requested file with physical line
     // exclude option drops a named subdir
     const excl = enumerateScope([dir], { exclude: ['Inc'] })
     assert.ok(!excl.some(e => e.file.includes('extra.h')), 'exclude option honored')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('v7.45 parseCSources reads C_SOURCES with line continuations', () => {
+  const text = ['C_SOURCES := \\', '  Core/Src/app.c \\', '  $(HAL_DIR)/Src/hal.c', 'OTHER := other.c', ''].join('\n')
+  assert.deepEqual(parseCSources(text), ['Core/Src/app.c', '$(HAL_DIR)/Src/hal.c'])
+  assert.deepEqual(parseCSources('C_SOURCES += extra.c\n'), ['extra.c'])
+  assert.deepEqual(parseCSources(''), [])
+})
+
+test('v7.45 triage build coverage flags scanned .c files missing from Makefile C_SOURCES', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-build-'))
+  try {
+    mkdirSync(join(dir, 'Core', 'Src'), { recursive: true })
+    writeFileSync(join(dir, 'Core', 'Src', 'app.c'), 'int app(void) { return 0; }\n')
+    writeFileSync(join(dir, 'Core', 'Src', 'extra.c'), 'int extra(void) { return 1; }\n')
+    writeFileSync(join(dir, 'Makefile'), ['C_SOURCES := \\', '  Core/Src/app.c \\', '  $(HAL_DIR)/Src/hal.c', '', 'all: ;', ''].join('\n'))
+    const res = analyze([join(dir, 'Core', 'Src')])
+    assert.ok(res.buildCoverage.makefile.endsWith('Makefile'))
+    assert.equal(res.buildCoverage.listed, 2)
+    assert.deepEqual(res.buildCoverage.notBuilt, ['extra.c'])
+    const out = formatReport(res)
+    assert.match(out, /## F\. Build coverage: scanned \.c files not in Makefile C_SOURCES \(1\)/)
+    assert.match(out, /- extra\.c - scanned but not in C_SOURCES/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('v7.45 triage build coverage is skipped cleanly when no Makefile is found', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-nobuild-'))
+  try {
+    const src = join(dir, 'a', 'b', 'c', 'src')
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'only.c'), 'int only(void) { return 0; }\n')
+    const res = analyze([src])
+    assert.equal(res.buildCoverage.makefile, null)
+    assert.deepEqual(res.buildCoverage.notBuilt, [])
+    assert.match(formatReport(res), /\(skipped: no Makefile found above the roots\)/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('v7.49 triage --makefile option points build coverage at a Makefile elsewhere', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-mkopt-'))
+  try {
+    const src = join(dir, 'build', 'Core', 'Src')
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'app.c'), 'int app(void) { return 0; }\n')
+    writeFileSync(join(src, 'extra.c'), 'int extra(void) { return 1; }\n')
+    const mdir = join(dir, 'motor_control')
+    mkdirSync(mdir, { recursive: true })
+    const mk = join(mdir, 'Makefile')
+    writeFileSync(mk, ['C_SOURCES := \\', '  Core/Src/app.c \\', '', 'all: ;', ''].join('\n'))
+    assert.equal(analyze([src]).buildCoverage.makefile, null, 'no Makefile above build/Core by default')
+    const res = analyze([src], { makefile: mk })
+    assert.equal(res.buildCoverage.listed, 1)
+    assert.deepEqual(res.buildCoverage.notBuilt, ['extra.c'])
+    assert.match(formatReport(res), /## F\. Build coverage: scanned \.c files not in Makefile C_SOURCES \(1\)/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

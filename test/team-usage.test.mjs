@@ -87,7 +87,7 @@ test('v7.29 elapsedSec ignores plugin:* events after the child turn ended', () =
   assert.equal(res.timing.slowest.elapsedSec, 4)
 })
 
-test('v7.27 findRecentSession picks the newest matching workspace session with subagents', () => {
+test('v7.50 findRecentSession picks the newest workspace session even without a subagent catalog', () => {
   const fx = fixture()
   const writeLog = (dir, events) => { mkdirSync(dir, { recursive: true }); const p = join(dir, 'session.v4.jsonl.zstd'); writeFileSync(p, events.map(e => JSON.stringify(e)).join('\n') + '\n'); return p }
   const newer = writeLog(join(fx.wsDir, 'session-newer'), [
@@ -100,8 +100,11 @@ test('v7.27 findRecentSession picks the newest matching workspace session with s
   utimesSync(newer, new Date((now - 60) * 1000), new Date((now - 60) * 1000))
   utimesSync(nocat, new Date(now * 1000), new Date(now * 1000))
   const hit = findRecentSession(fx.sessionsRoot, '/wk', 120)
-  assert.equal(hit.sessionId, 'session-newer')
+  assert.equal(hit.sessionId, 'session-nocat', 'a single-route session (no subagent catalog) must be selectable')
   assert.equal(findRecentSession(fx.sessionsRoot, '/other', 120), null)
+  utimesSync(newer, new Date(now * 1000), new Date(now * 1000))
+  utimesSync(nocat, new Date((now - 60) * 1000), new Date((now - 60) * 1000))
+  assert.equal(findRecentSession(fx.sessionsRoot, '/wk', 120).sessionId, 'session-newer', 'the newest session still wins')
 })
 
 test('v7.27 team-usage CLI --json reports the fixture team via env roots', () => {

@@ -864,3 +864,335 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - `parseEvents` 对读到的末尾无换行坏片段选择容忍；若日志长期留下损坏尾行会被忽略，这是为实时追加保留的权衡。
 
 - 2026-12-21 补：CI 首轮 run 50721224277（commit 93f78e8）在 Node 24 上失败：`node --test --test-isolation=none test/` 报 `ERR_UNSUPPORTED_DIR_IMPORT`（Node 26 才支持目录参数）。改为 `node --test --test-isolation=none`（默认测试发现），同步 README 与本版文档。
+
+## 2026-12-23 v7.42（残差式 work-state 修正：阈值分桶）
+
+### 依据
+- 重放真实 Coding 会话 session-e07d792e 的 runtime-context：68 次快照中 67 次含 `coding:work-state`，平均约 2564 字符；work-state 文本变化 30 次，其中 17 次只是 `Stagnation ... N steps` / `Note: N repeated read(s)` 的计数 +1（14 次 stagnation、3 次 duplicateReads）。DSH 把所有 `systemPrompt.context` 拼成一个快照，任一文本变化就整段重发。
+- 采用残差/增量思路：健康基座不产生新文本，只有偏差越过阈值才发一条修正；计数按 2 的幂分桶，同一桶内文案逐字节稳定。
+
+### 变更
+- **work-state.js**：新增导出 `residualBucket(count, base)`（≤count 的最大 base·2^k，低于 base 返回 0）。
+- **stagnation 提示**：改为 `Stagnation: no new evidence for ≥N steps ...`，N = `residualBucket(stagnant, STAGNATION_THRESHOLD)`（4/8/16…）；4–7 步文本相同，到 8 步才变。
+- **duplicateReads 提示**：改为 `Note: ≥N repeated read(s) ...`，N = `residualBucket(duplicateReads, 1)`（1/2/4/8…）；2→3 文本不变，到 4 才变。
+- 其它渲染（1500 上限、合法 JSON、语义字段缩减、STALE/pruned 行）未改。
+
+### 验证
+- `npm test --silent` → **tests 199, pass 198, fail 0, skipped 1**（新增 3 条 v7.42 用例）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 真实快照重放（session-e07d792e，67 个 work-state 快照）：work-state 文本变化 30 → 15 次；重发快照字符 56,648 → 30,447（少 26,201，−46.3%）。
+- 未提交、未推送；本地 main 上叠加本次修改。
+
+### 未验证/限制
+- 收益是按已有快照文本重放估算，未在重启后的新 Coding 会话中再次量测。
+- 分桶后提示只给出下界（≥N），模型看不到精确计数；越阈时仍会产生新的修正提示。
+
+## 2026-12-23 v7.43（内置 grill-me：仅用户的任务卡式拷问）
+
+### 依据
+- 用户截图里的 grill-me（仅用户 · A relentless interview to sharpen a plan or design.）原在本机 `~/.dsh/skills/grill-me`，正文只有一句 “Call the Skill tool with 'grilling'.”；真实 Coding 会话 skill-catalog 含 grilling 但没有 grill-me。
+- Coding 预设允许 `ask_user_question`，但没有 Deep PTC 的 `task` / `ui_card` 工具；把拷问轮的提问改成 Deep PTC 风格任务卡，通过 `ask_user_question` 发出。
+
+### 变更
+- 新增 `skills/grill-me/SKILL.md`：frontmatter name/description 与原技能一致，`disable-model-invocation: true`（仅用户）。
+- 正文：保留 grilling 的 design tree / frontier / rounds / 事实自己查 / 决定权归用户；规定每轮先在回复里写任务卡（`Task card v<N> — awaiting your answers`；Goals/Constraints/Acceptance/Context/Open questions；G1/C1/A1/K1/Q1 编号；`[user]`/`[inferred]` 标注），再调用一次 `ask_user_question`（每个 frontier 项一问，id Q1…，header `任务卡 v<N> · Q1`，推荐答案放第一并带 "(Recommended)"，附 Other 自定义项）；等用户回答后再重算 frontier。frontier 清空后发最终任务卡并让用户确认，确认前不行动。
+- 新增 `test/grill-me.test.mjs`（2 条：仅用户 frontmatter；任务卡格式关键约束）。
+
+### 验证
+- `npm test --silent` → **tests 201, pass 200, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 未提交、未推送；重启 DSH 后 Coding 预设的技能列表才会重新扫描。
+
+### 未验证/限制
+- 未在重启后的真实 Coding 会话里点选 grill-me 验证卡片渲染（需重启后人工确认）。
+- 未复制 grilling 技能（全局已有）；grill-me 自包含方法，不依赖 grilling 名称。
+
+## 2026-12-23 v7.44（预算门 context 文案冻结在阈值）
+
+### 依据
+- 分桶后回放 session a5a9f675：31 张 runtime-context 快照中有 5 张 `coding:single-review-budget` 文案，连续只因 `lead steps 25→29` 实时数字不同（每张约 1.8k 字符）；`reviewBudgetGate.reasons` 带实时计数，v7.36 的 single-review 文案还带 `(N left)` 倒计时 → 触发后每步文本都变、整段快照重发。
+
+### 变更
+- focus.js 新增 `budgetLimitLabels(gate, limits)`：把 `lead steps N >= X` / `team tokens N >= X` 映射为 `lead steps limit X reached` / `team tokens limit X reached`；其它 reason（unavailable / incomplete 等）原样保留。
+- `coding:single-review-budget` 与 `coding:implement-budget` 文案改用阈值标签；去掉 `(N left)` 倒计时；版本号改 v7.44。
+- guard 的 tool-error 文案保持原样（仍带实时数字，不进快照）。
+
+### 验证
+- `npm test --silent` → **tests 203, pass 202, fail 0, skipped 1**（新增 2 条 v7.44 用例，更新 2 条旧断言）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 重放 session a5a9f675：快照变化 30→27（少 3 张：seq 294/306/334），少重发 5,393 字符。
+- 未提交、未推送。
+
+### 未验证/限制
+- 收益是按旧快照文本归一化重放估算，未在新会话里端到端量测。
+- 只冻结 context 文案；guard 的 tool error 仍随实时数字变化（按设计）。
+
+## 2026-12-23 v7.45（审查质量缺口：C_SOURCES 覆盖 / work-state 强制 / 20 步提前提醒）
+
+### 依据
+- `session-f9959fd5` 与 `session-b6c59d5f` 两轮 Coding 实测：`codingWorkState.updates` 都是 0；b6c59d5f 读过 Makefile 却仍写 “Src 10 个参与编译的 .c 文件”，漏掉 `syscalls.c` / `sysmem.c` 不在 `C_SOURCES`（f9959fd5 的 P2-1）；25 步预算门在门禁前触发，靠 wrap-up 才补跑。
+
+### 变更
+- `triage.mjs`：新增 `findMakefile` / `parseCSources`（导出）/ `buildCoverage`；`analyze()` 结果加 `buildCoverage { makefile, listed, notBuilt }`；`formatReport` 新增 **section F**（scanned .c 不在 Makefile C_SOURCES 的清单）。`motor_control` 实测 `notBuilt = Src/main_v1.c, Src/syscalls.c, Src/sysmem.c`。
+- `code-review/SKILL.md`：prep 段提到 F 并给出处置（请求范围内非 legacy 的未编译 .c → P2 候选）；work-state 行改为 `mandatory from v7.45`（加载技能后必须发 ```work-state``` 块，并在最终报告前更新）；SKILL core 长度上限 26k→27k。
+- `focus.js`：`SINGLE_REVIEW_WARN_STEPS = 20`；`coding:single-review-budget` 在 20–24 步返回固定 warning 文案（接近 25 步上限，停止探索、把步数留给 gates）；25 步仍走 reached 文案。
+
+### 验证
+- `npm test --silent` → **tests 208, pass 207, fail 0, skipped 1**（新增 5 条 v7.45 用例；更新 2 条旧断言）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- `motor_control` 试跑 `triage.mjs motor_control/Core/Src motor_control/Core/Inc --json` → buildCoverage `{ makefile: 'motor_control/Makefile', listed: 19, notBuilt: ['Src/main_v1.c','Src/syscalls.c','Src/sysmem.c'] }`。
+- 未提交、未推送。
+
+### 未验证/限制
+- 未重启 DSH；未在新的真实 Coding 会话里验证模型是否按 20 步 warning 提前收尾、是否真的写 work-state。
+- C_SOURCES 解析只支持 Makefile/makefile/GNUmakefile，按 basename 比对；无 Makefile 的项目 section F 显示 skipped（已测）。
+
+## 2026-12-23 v7.46（修 prune 死锁：没有 checklist 时允许重载一次）
+
+### 依据
+- session-14a17163：step1 `inspect(s.content)` 打出整段 code-review 正文（42,122 字符）→ seq26 prune 10,015 token；step2 reasoning：“Skill result was pruned… I haven't written anything.”，之后 0 次 triage/ledger/verify-quotes/team-usage、work-state updates=0。旧提示 “Do NOT reload … use the checklist you already wrote” 与事实不符（checklist 还没写）→ 死锁。
+
+### 变更
+- `focus.js` PRUNE_RELOAD_NOTICE：条件式 —— 已写 checklist/ledger → 不重载，用它与 work-state；没写 → 重载 code-review skill **一次**并立刻写精简 checklist。
+- `work-state.js` 的 pruned 行：同样条件式（已写则不重载，没写则重载一次）。
+- `code-review/SKILL.md` loading discipline：加载后、读文件前先写紧凑 checklist；pruned 且未写 checklist 时重载一次；已有则只用 checklist。SKILL 26644 → 26836（≤27000）。
+
+### 验证
+- `npm test --silent` → **tests 209, pass 208, fail 0, skipped 1**（新增 1 条 v7.46 focus 用例；更新 focus/review-skill/work-state 断言）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 未提交、未推送。
+
+### 未验证/限制
+- 未重启 DSH，未在新会话验证模型是否按新提示重载一次并写 checklist。
+
+## 2026-12-23 v7.47（缓存导向：reasoning 输出纪律 + 不整段 inspect）
+
+### 依据
+- session-14a17163：命中 90.5%，未命中 117,904 = step1 冷启动 11,383 + 前轮输出 25,695（step21 reasoning 48,124 字符→14,706 输出→step22 15,931 新输入）+ 新工具结果 80,826。去掉前轮输出上限也就 92.4%。大 reasoning 是模型在边想边起草报告；step1 `inspect(s.content)` + 整份 glob 列表产生 42,122 字符 tool result 被 prune。
+
+### 变更
+- `presets/coding-static.json` persona：Reasoning terse 句加 “Never draft the final report inside reasoning — write findings to the ledger and compose the report once in the final message (reasoning is re-billed as uncached input next step).”；persona 4485 → 4665，测试上限 4500 → 4700。
+- `code-review/SKILL.md`：新增 **Reasoning/output hygiene (v7.47)** —— 不在 reasoning 里起草报告；run_code 里不 `inspect()` 整段 skill 正文/整份文件/长 glob 列表，只打印需要的片段。SKILL 26836 → 27281，上限 27000 → 28000。
+- `compatibility.json`：`snapshots.staticCoding.sha256` 同步为 cb8fe30…（新 coding-static.json 的 sha256）。
+- 测试：review-skill 加 v7.47 短语断言；focus 的 persona 上限 4700、SKILL 上限 28000。
+
+### 验证
+- `npm test --silent` → **tests 210, pass 209, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK exit 0。
+- `git diff --check` → exit 0。
+- 未提交、未推送。
+
+### 未验证/限制
+- prompt 级改动，效果需重启 DSH 后新会话实测（预期命中提升有限：理论上限 ~92–93%）。
+
+## 2026-12-23 v7.48（code-review 结论改成 Deep PTC 结果卡式 Markdown 排版）
+
+### 依据
+- session-98739e10 的 turn1 最终报告 7,501 字符，开头是一整段「结论」，读者找关键数字要往下翻；用户要求「他输出的结论改一下，像deep PTC模式的排版」。Coding 预设没有 ui_card（在 deny 列表），不能用原生卡片，只能做 Markdown 结果卡。
+
+### 变更
+- `skills/code-review/references/report.md`：在最前新增 **Result card (v7.48, mandatory — FIRST, before section 1)**：标题后、第 1 节前放一张 ≤10 行的紧凑「结果卡」表（**判定** / **范围** / **门禁** / **未验证**），数字必须与 ledger / 机械检查输出一致；有确认缺陷时可加一行 `主要发现`。原七节结构（结论、findings、triage、guard 表、机械检查、建议、文件表）不变，结果卡不替代它们。
+
+### 验证
+- `node --test --test-isolation=none test/review-skill.test.mjs` → 16 pass；新增 v7.48 断言（结果卡在 Final report 之前、固定标签在）。
+- `npm test --silent` → **tests 211, pass 210, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → 0。
+- 未提交、未推送。
+
+### 未验证/限制
+- 未重启 DSH，未在新会话验证模型是否照抄结果卡格式。
+
+## 2026-12-23 v7.49（P1/P2/P3：大 reasoning 提醒、token 预警、SKILL 纪律、triage --makefile）
+
+### P1 — 机械提醒（focus.js）
+- 新增 `OUTPUT_BLOAT_TOKENS=8192` 与 `SINGLE_REVIEW_TOKEN_WARN_RATIO=0.75`。
+- 新增 `coding:output-bloat-notice` context（order 131）：review 模式下，上一 step 的 `outputTokens ≥ 8192` 时下一步返回固定文案（不写数字）：提示该 reasoning 已按 uncached 重计，直接写报告。state 增 `lastOutputTokens`（turn/start 归零）。
+- `coding:single-review-budget` 在 gate CONTINUE 时：`turnTokens ≥ 75% × 2,000,000` 输出固定 token 预警（`≥75% of the 2000000 limit`），与 20 步 warning 并存/拼接；到达 2M 仍是原 reached 文案。
+
+### P2 — SKILL 纪律
+- code-review SKILL：`Read once (v7.49)`（别重读已读行，duplicateReads 计数）；Windows 下 run_code 的 Node child_process 会 EPERM → 用 `tools.pwsh`；`team-usage.js --json` 用完整 stdout 解析（`team embed err: Unexpected end of JSON input` 是脚本错误，不是 gate 结果）；glob 只用在看过的路径。SKILL 27281→27839（≤28000）。
+- code-implement SKILL：apply_patch 的 hunk 必须逐字来自刚读的行；hunk 被拒（does not match）就重读那几行重建 patch，不要原样重试。
+
+### P3 — triage --makefile
+- `triage.mjs`：`analyze(roots, { makefile })`，`buildCoverage(roots, files, makefileOverride)`，CLI `--makefile <path>`（build/Core 找不到 Makefile 时可指向 `motor_control/Makefile`）。usage 文案同步。
+
+### 验证
+- `npm test --silent` → **tests 216, pass 215, fail 0, skipped 1**（新增 focus 2、triage 1、review-skill 2 条）。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → 0。
+- 未提交、未推送。
+
+### 未验证/限制
+- 提醒的实际效果需重启 DSH 后新会话验证；固件侧只报告未改（motor_control/Core/main.c 与 build/Core 已分叉 52 行）。
+
+## 2026-12-23 v7.50（team-usage single 路由可发现；implement 预算不再计 cacheRead）
+
+### 依据（session-e3896d91）
+- turn1：`team-usage.js --workspace . --recent 360` exit1「no recent session with subagents found」→ ledger 的 team_usage 填不上 → check-ledger FAIL (5 errors)。原因：`findRecentSession` 硬要求 session 文本含 `"subagent/catalog"`，single 路由没有。上轮 98739e10 能成功只是追加了 `--session $env:DSH_SESSION_ID`。
+- turn2「修改吧」：step10 implement STOP `team tokens 1,776,337 >= 1,500,000`。其中 cacheRead 1.93M / input 28,517 / output 7,221 —— 预算把 cacheRead 也算进去，170k 上下文每步约 190k，8 步就满；本轮零改动。
+
+### 变更
+- `team-usage.js` `findRecentSession`：删掉 `if (!text.includes('"subagent/catalog"')) continue`，任何工作区内最近的 session 都能被 `--workspace . --recent N` 选中。
+- `focus.js`：state 新增 `turnUncachedTokens = input + output + cacheWrite`（不含 cacheRead），turn/start 归零；**implement 预算**的 guard 与 `coding:implement-budget` context 改用它；review 预算仍用 `turnTokens`（含 cacheRead）不变。
+- `coding:implement-budget`：CONTINUE 且 uncached ≥ 75% × 1,500,000 时返回固定 warning `Implement budget warning (v7.50): uncached team tokens are at ≥75% of the 1500000 limit…`。
+
+### 验证
+- `npm test --silent` → **tests 217, pass 216, fail 0, skipped 1**（新增 focus v7.50 case；team-usage 旧 v7.27 断言改为 v7.50 行为）。
+- `npm run check:upstream --silent` → OK；`git diff --check` → 0。
+- e3896d91 turn2 实测：旧计数 1,776,337（STOP）→ 新 uncached 计数 = 28,517 + 7,221 = 35,738（远低于 1.5M）。
+- 未提交、未推送。
+
+### 未验证/限制
+- 未重启 DSH；新计数与新 warning 需新会话实测。
+
+## 2026-12-23 v7.51（work-state 缺失机械提醒；apply_patch 单行 hunk 规则）
+
+### 依据（session-e3896d91）
+- SKILL 的 work-state 强制文案仍在模型读到的文本里，但整场会话 0 个 block（updates=0；reads 42、dup 8）→ 仅靠 SKILL 文案不够，补 host 侧机械提醒。
+- turn3 的 apply_patch 把 `build/link.rsp` 的前 8 个对象（198 字符）当成 old line；实际文件是同一行 22 个对象 / 609 字符。`FS_PATCH_MISMATCH`（hunk at patch line 3 oldLines does not match），改用 `edit` 的唯一子串才成功。hunk 的 -/+ 行必须是整行，不是前缀。
+- 固件侧只读复核：`motor_control/Makefile` 的 OBJECTS 由 C_SOURCES + ASM_SOURCES 生成，其中 `ASM_SOURCES := startup_stm32f103xe.s` 已包含 startup；`.review-scratch/rebuild-buildcore.ps1` 在 link.rsp 对象前显式加 `build/obj/startup.o`，`rebuild.log` 为 `compile_failures=0` / `LINK_EXIT=0`；001.map 含 Reset_Handler/startup.o（还有 syscalls/sysmem.o），001.elf 为 95456 字节。`build/link.rsp` 缺 startup 不是正式构建 bug，也不向它加 startup（会使审查脚本重复传）；06:29:10Z 的构建晚于会话结束 06:20Z，是事后验证。
+
+### 变更
+- `focus.js`：新 state `skillStep` / `workStateSeen` / `patchMismatchNotice`。`turn/start` 清零；加载 coding skill 时记 `skillStep`；`assistant/message` 用 `parseWorkStateMarker` 解析可见 text 或 reasoning 的合法 work-state block 后置 `workStateSeen=true`。
+- `coding:work-state-missing`（order 132）：review/implement 回合从 `skillStep` 起满 2 个 assistant step 仍无 work-state block 时，返回固定文案（无实时计数）提醒现在要写 block。
+- `coding:patch-hunk-mismatch`（order 133）：tool/result 出现 `FS_PATCH_MISMATCH` / `Patch rejected before any change` 后，下个请求返回固定文案「hunk -/+ line 必须整行匹配；单行文件用 edit 唯一子串或写整行」；下一条 assistant 消息后清除，turn/start 也清。
+- `skills/code-implement/SKILL.md`：v7.49 的 exact-lines 句子改为明确“每个 hunk -/+ line 等于整个文件行，不能是前缀或片段；单行文件（如 .rsp）用 edit 唯一子串或包含整行”。保留 never retry blind。
+- 测试：`focus.test.mjs` 加 2 条，`review-skill.test.mjs` 加 1 条（共 +3）。
+
+### 验证
+- `node --test --test-isolation=none test/focus.test.mjs` → 44 pass；review-skill → 19 pass。
+- `npm test --silent` → **tests 220, pass 219, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK；`git diff --check` → 0。
+- 事件重放（只重放 e3896d91 的 session 事件，不是新模型回合）：`work-state-missing` 在 turn1 seq61、turn2 seq402 出现；seq507 的 FS_PATCH_MISMATCH 后 `patch-hunk-mismatch` 出现。turn3 没重新加载 skill（reviewActive/implementActive 在 turn/start 复位），所以按 per-turn 范围不触发。
+- 未提交、未推送。
+
+### 未验证/限制
+- 未重启 DSH；两个新 context 在真实 Coding 会话里的行为未实测。
+- 重放中 turn1 从 seq61 起提醒持续存在，但旧模型仍未写 work-state：提醒很可能提高遵从率，但不能证明行为已纠正。
+- 固件未重新编译/烧录；以上 build/link 结论只来自现有 rebuild.log / map / Makefile 读取，不能代替上板。
+
+## 2026-12-23 v7.52（改代码链路六项加固：跨 turn work-state、快照/fix-verify 硬门、skill 重载、build exit、team tokens）
+
+### 依据（session-6bd48048）
+- T1 加载 code-review 后，v7.51 的 `work-state-missing` 在 seq60 触发，模型 seq61 写了 work-state block；但之后 `updates=1` 冻结（4 个 todo 全未勾、goal 仍是 read-only review），T2/T3 没重载 skill，提醒不再出现。
+- T3「清理遗留文件」未重载 `code-implement`：直接 `Remove-Item` 删除 `main_v1.c` 与损坏 README 备份、`edit` 改 README，没有 `backup.cmd snapshot`（Q9），只有旧备份哈希核对；edit 后 `fix-verify-required` 在 seq403/415 出现两次仍被忽略，未做 diff review、未重收 team-usage。
+- `skill(code-review)` 被调用 4 次（seq19/31/64/78）：seq23 prune 后重载合理，seq64/78 是用 `skill` 返回串 `slice` 分页读 SKILL。
+- clean rebuild 打印 `Build OK`，但 pwsh job 记录 `exit code: 1`（seq408/409/412），最终回复直接说成功。由于 `build.ps1` 在 `$code -ne 0` 时会 throw 而没打印 Build OK 之前抛错，可推断 make 本身 exit 0，非零来自外层 `2>&1 | Select-Object` 管道包装；模型未核验退出码。
+- 报告里 `team tokens: total 1702566` 是 step24（24 次调用）的快照，而全部 33 步总量为 3,152,582（含 cacheRead）。
+
+### 变更（全部在 coding-token，未改固件脚本）
+- **G1 跨 turn work-state**：state 增加跨 turn 保留的 `codingSessionActive` 与每轮复位的 `turnSkillLoaded` / `workStateTurnUpdated`。本轮重载了 skill 时沿用 v7.51 文案（满 2 步且无 block）；未重载 skill 但会话加载过 coding skill 时，满 2 步且无 block 返回新固定文案（提醒把过期的 read-only goal 改为当前实际目标、更新 todos）。
+- **G2 改前快照 guard**（挂在现有 budget guard 内前段）：按 `exec.arguments` 识别 `edit`/`write`/`apply_patch` 具体路径及 shell 的 `Remove-Item`/`rm`/`Set-Content`/`Move-Item` 等源文件变更；`.review-scratch`、`backups`、构建中间产物（`.o/.elf/.map` 等）豁免。无 `snapshotReady` 时直接拒绝并提示先跑 `backup.cmd snapshot` 或 `Copy-Item` 到 `backups`。快照在同批编辑内持续有效；上一 turn 有编辑则下一 turn 开始前重新要求快照。`Compare-Object` 计入 diff review 证据。
+- **G3 改后 fix-verify / team-usage 硬门**：注册 `agent/turn-stopping` listener；若本轮有源码编辑且缺 diff review 或末次 edit 后的 team-usage，调用 `agent.steer`（兼容 message 对象，不新增 dsh-llm 依赖）让 agent 继续补做；每轮最多 2 次 steer 防止无限循环。纯问答 turn（未编辑）不触发。
+- **G4 重复 skill 加载**：`loadedSkills` / `loadedThisTurn` 计数（排除被 guard 拒绝的 `isError` dispatch）+ `pruneReloadAllowance`（prune 时置 true，重载一次即消费）。guard 拦截非 prune 的重复 `code-review` 加载与同轮重复的其他 coding skill 加载，报错指明用 `read` 的 `offset/limit` 读 SKILL.md。SKILL 文案同步。
+- **G5 build exit 核验**：构建脚本调用后的结果或 `job/settled`（label 含 build/make/npm）出现非零 exit（`[exit 1]` / `exit code: 1`）→ `coding:build-exit-check`（order 135）固定提醒禁止报成功并直接重跑核退出码；exit 0 清除。SKILL 要求查 `$LASTEXITCODE`、不用 `2>&1 | Select-Object` 掩盖退出码。未改 `motor_control` 文件。
+- **G6 team tokens 快照口径**：team-usage 之后若执行了非 team-usage 的成功工具 dispatch，置 `teamUsageStale` → `coding:team-usage-stale`（order 134）固定提醒重收并标注快照覆盖口径；重收后清除；纯文字问答不会误触发。
+- 新增测试：focus +5、review-skill +1（共 +6）。
+
+### 验证
+- `focus.test.mjs` → 49 pass；`review-skill.test.mjs` → 20 pass。
+- `npm test --silent` → **tests 226, pass 225, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK；`git diff --check` → 0。
+- 状态机端到端模拟（先 guard 后执行）：无快照删除被拒 → 跑 snapshot 后放行删除与 edit → 无 diff review/team-usage 收尾被 steer → 补齐后收尾放行（6/6 断言通过）。
+- 未提交、未推送；固件未改动、未烧录。
+
+### 未验证/限制
+- 未重启 DSH；新 guard 与 `agent/turn-stopping` steer 尚未在真实 DSH 模型回合中端到端跑过（steer 上限 2 次/轮，兜底防死循环）。
+- 快照证据按命令文本识别（backup snapshot / Copy-Item 到 backups），未逐字节核验备份目录完整性；依赖模型不伪造备份路径。
+
+## 2026-12-23 v7.53（修 v7.52 机械门的真实会话误伤与 P1/P2 全量收口）
+
+### 依据（session-cb8bdc8c，重启 DSH 后 v7.52 实测）
+- v7.52 的正效果得到验证：`skill` 分页重载被制止（code-review 仅首载 seq20 + prune 后一次重载 seq32）；跨 turn work-state 提醒有效（updates=4，goal 正确演进）；T4 源码 18 次 edit/write 在快照后 0 误拦；两份回滚备份内容真实且早于修改。
+- 但暴露了 v7.52 自身实现的 6 类误伤（均已用事件重放和状态轨迹逐点复现）：
+  1. 扫描 `assistant/message` 和 `run_code` 外层 JS 代码字符串里的 `Remove-Item`，加上未过滤被拒 dispatch，把 T1 一次被 guard 拒绝执行（seq368）的删除记成已编辑（seq366 `edited=true`）→ turn-stopping 在 seq387 对只读审查误 steer → 随后撞上 seq404 review budget STOP。
+  2. `isShellMutationText` 不剥离引号，把 seq589/824 报告标签 `'DEL '+$rel` 当成删除命令，在同一循环里把刚置 true 的 `teamUsageAfterEdit` 又改回 false → T4（seq600）与 T7（seq834）重复多收 steer。
+  3. build exit 检测正则含裸单词 `build` 且 `buildCmdSeq` 用后不清：seq63/64 目录搜索 job（label 含 `'backup|build\\|...'`）exit 1 被误判构建失败 → `coding:build-exit-check` 在只读审查里 seq71–340 连挂 10 次。
+  4. steer 用 `source.kind='user'` → 冒充用户消息并劫持会话自动标题为 `Closeout blocked by verification gate`。
+  5. 根目录临时副本 `.review-skill.md` 删除被快照门拦下且残留；`Copy-Item` 覆盖目标不视为变更；`$bk` 变量路径备份不识别。
+  6. work-state 的 `mergeSemantic` 只认 `facts` 与对象 todos，模型 4 次写 `confirmedFacts` 和字符串 todos → 4 次更新后投影 `facts=0`。
+
+### 变更
+- **事件源收窄**：gate/team-usage 调用闩锁（triage/check-ledger/verify-quotes/team-usage）保持支持 `run_code`（v7.38 行为不变）；而**源码编辑、diff review、快照证据、build 命令、team-usage-stale 判定**只来自真实非错误执行事件——`tool/ptc-dispatch` 且 `!isError`，native 直接 `tool/call`（非 `run_code`）先缓存在 `pendingNative`、等对应 `tool/result` 无错才计入；被 guard 拒绝或报错的一律不算。shell 判定只读 `pwsh`/`bash` 的 `command`（`shellCommandOf`），不读 `run_code` 的 `code`。
+- **语句位置解析 + 变量代入**：shell 变更只匹配语句/分号/大括号后的命令头（`shellCommandStatements`），标签 `'DEL '+$rel` 不匹配；`resolveShellVars` 把 `$bk='...backups\\...'` 代入后续 Copy-Item 目标。`isDiffReviewCall` 去掉 `check-ledger.mjs`/`verify-quotes.mjs`（那是门禁不是 diff review）。
+- **build exit 精确化**：`isBuildCommandText` 只认 `build.cmd/ps1/sh`、`make`、`npm test/run` 调用形状；`tool/result` 消费一次后立即把 `buildCmdSeq` 清零；`job/settled` 同样用 `isBuildCommandText(label)` 判定。
+- **turn-stopping 协调与非用户 source**：`state.wrapAtStep !== null` 或 review/implement 预算 gate 已为 `STOP` 时**不强 steer**（预算门负责收口，避免 T1 那种互撞）。steer 消息改为 `source: { kind: 'coding-focus', form: 'notice', summary: ... }`——已核对宿主 `dsh-session-title` 的 `sessionTitleUserMessageOf` 与 `onUserMessage` 只认 `source.kind === 'user'`，自定义 kind 不会触发或污染标题，按宿主契约显示为紧凑通知行。
+- **快照豁免与 Copy-Item**：`isScratchReviewPath` 覆盖根目录 `.review-*` 临时文件（含 `.review-skill.md`），guard 放行删除且不计入源码编辑。`Copy-Item` 目标落在 backups/scratch/构建产物视为快照复制（豁免），否则视为覆盖变更需快照。`isSnapshotCommand` 代入变量后识别备份目录目标。
+- **work-state 兼容**：`mergeSemantic` 在 `facts` 缺省时回退读 `confirmedFacts`；`normFacts`/`normTodos` 接受字符串元素。提醒文案改为明确 JSON 字段名 `facts ([{"text":"...","file":"..."}])` 与 `todos ([{"text":"...","done":false}])`（保留原有测试匹配的句首）。新增测试 6 条（focus +4、work-state +1、review-skill +1），旧测试零放宽。
+- **SKILL（code-implement）**：Locate 要求改前先确认用户实际编译的工程树（如 IDE `D:\ST32_MX\000` vs 工作区 `motor_control`）并用工具读数比对候选 `main.c` 大小/行数/mtime；Deliver 要求所有行数/字节数/哈希取自末次编辑后的工具读数，不手抄。
+- **清理**：核对根目录 `.review-skill.md` 与当前 SKILL 正文前 27,453 字符 100% 一致后，仅删除了该临时副本文件。
+
+### 验证
+- `focus.test.mjs` → 53 pass；`work-state.test.mjs` → 24 pass；`review-skill.test.mjs` → 21 pass。
+- `npm test --silent` → **tests 232, pass 231, fail 0, skipped 1**；`check:upstream` → OK；`git diff --check` → 0。
+- 在 `session-cb8bdc8c` 原始事件流上回放新版代码并在原 5 个 steer 插入点探测：
+  - seq387（T1 只读误 steer）→ 现在 **不 steer**（`edited=false`），不再引发后续预算 STOP 互撞。
+  - seq582、seq817（确实缺 shell diff review）→ **仍 steer**，但只点名缺 diff review（team-usage 已收到）。
+  - seq600、seq834（在 seq589/824 做了 Compare-Object 且重收了 team-usage）→ **不再 steer**。合计从 5 次（多数误伤）变为 2 次合理提醒。
+  - 整场 `buildExitNonZero` 零误触发；work-state 重放 `facts` 由 0 恢复为末次 block 实际的 3 条。
+
+### 未验证/限制
+- 上述验证是真实历史事件重放（证明状态机与 steer 决策正确），steer 改自定义 `source.kind` 后的宿主落盘与 UI 紧凑行显示未在重启后的真实模型回合里端到端跑过。
+- `run_code` 内直接用 Node `fs.writeFile` 改源码不经过工具 guard，快照门不拦截（也不再靠扫 JS 源码误判）；这是明确保留的边界。
+- 未改 `motor_control` 与 `D:\ST32_MX\000` 固件源码，未烧录；IDE 内手工改过的 `subdir.mk`/`objects.list` 仍建议用户在 CubeIDE 里 F5 重生成核对。
+
+## 2026-12-23 v7.54（账本归属绑定防串账本、wrap-up 参考可读、prune 重载封顶、SKILL 防宏误报）
+
+### 依据（session-1c5baccc，v7.53 后实测）
+- v7.53 在只读审查会话里表现干净：turn-stopping steer 0 次、快照误拦 0 次、build-exit 误报 0 次、会话标题正常（「能否用于比赛」未被抢占），work-state updates=2、facts=3、5 个 todo 全勾。
+- 但审查门禁被“串旧账本”骗过：本轮第 13 步 `triage.mjs` 扫 25 个文件/109 条提示却未加 `--ledger` 写账本；第 25 步预算 STOP 后第 26 步读 `references/ledger.md` 与 `report.md` 被 wrap-up 拦 `read` 拒掉；第 27 步跑 `check-ledger.mjs --help`；第 28 步 glob 搜到旧会话 `.review-scratch/core-20261223-1545/ledger.json`（旧 10 文件版、84 triage、findings 0）跑出 `ledger: OK` 与 `verify-quotes 0/0` 充当本次门禁——而报告正文给了 10 条带 file:line 的建议，还没用 v7.48 结果卡开头。
+- 报告建议 2「HSE_VALUE 25MHz 与 8MHz 重定义」是假误报：源码 `stm32f1xx_hal_conf.h:75–81` 有 `#if !defined(HSE_VALUE)` 外层保护及 `#if defined(USE_STM3210C_EVAL)` / `#else` / `#endif` 分支；模型用 Select-String 只取匹配行、丢了条件编译上下文，自己标“未核对注释状态与行号”仍写入报告并重复两次。
+- `skill(code-review)` 加载 3 次（seq19/32/52）：连续 prune 每次都重新打开一次 `pruneReloadAllowance`。
+
+### 变更
+- **G1 账本归属绑定（`focus.js`）**：
+  - `state.writtenLedgers` 记录本会话中由 `triage.mjs ... --ledger <p>` 或 `write`/`edit` 实际写入的 `ledger*.json` 路径（规范化、跨 turn 保留）。另兼容旧测试：跑过 triage 时默认可用规范路径 `.review-scratch/ledger.json`（不接受其他子目录旧账本）。
+  - `scriptPositionalArg` 提取传给 `check-ledger.mjs` / `verify-quotes.mjs` 的位置参数文件；`--help`/纯 flag 调用不再武装 `gateLedgerCmd`/`gateQuotesCmd`。
+  - `ledger: OK` 只有在传入账本路径属于本会话写入账本时才置 `gateLedgerPassed=true` 并记下 `ledgerOkPath`；`verify-quotes.mjs` 必须跑在**与刚通过 `check-ledger` 相同的路径**（`gateQuotesPath === ledgerOkPath`）且 0 fail 才置 `gateQuotesPassed`。门禁提醒文案明确禁止用旧 `*ledger*.json` 或 `--help` 顶替。
+- **`check-ledger.mjs` `--expect-triage`**：`checkLedger(data, options = {})` 新增可选 `options.expectTriage`（非负整数，对应不含 header 的 `A+B+C` triage 条目数，即打印出的 `triage M`；不等于 `ledger.triage.length`，后者为 M+1），不符时报错。CLI 新增 `parseCliArgs` 支持 `--expect-triage <N>` 与 `--expect-triage=N`（非法值 exit 2，help 文案同步）。
+- **G2 wrap-up 受限参考模板可读**：预算 STOP 拦 `REVIEW_EXPLORATION_TOOLS` 时，若在 wrap-up 窗口内（未超 `wrapAtStep + allowance` 的硬收尾步数）且目标是 `skills/*/references/*.md`（`isSkillReferencePath`），放行并计数 `refReadsAfterGate`（每轮最多 4 次）。源码读取照拦，硬 wrap-up 步数耗尽后全部照拦。
+- **G3 prune 重载额度按会话封顶**：新 `state.pruneReloadUsed`（会话级、不随 prune 或 turn/start 重置）。`compaction/prune` 只在 `!pruneReloadUsed` 时给一次 `pruneReloadAllowance`；消费后置 `pruneReloadUsed=true`。guard 的 `allowedReload` 同时要求 `prevCount < 2`，全会话 `code-review` 最多加载 2 次。SKILL 的 `pruneNotice` 文案（v7.46 测试断言）保持不变。
+- **G4 SKILL / references 规则**（保住 `SKILL.md` 全文件长度 ≤28,000，实测 **27,991** 字符）：
+  - `references/ledger.md` 新增「Ledger ownership and binding (v7.54, hard)」节：`triage --ledger` 一次账本原则、禁止搜旧 `*ledger*.json` 过门禁、`--expect-triage <M>` 用法与 M=A+B+C 口径、尽早读 `ledger.md`/`report.md`。
+  - `references/report.md` 补结果卡与 work-state 共存规则（结果卡在最前，work-state block 放消息末尾也会被解析）与 findings/triage 计数一致性（账本 findings 0 时不得顶着列一串编号缺陷）。
+  - `references/evidence.md` 新增「Macro / #define context rule (v7.54, hard)」：宏/`#define` 类结论必须回读前后 ≥8 行（`read` offset/limit 或 `Select-String -Context 8,8`）确认 `#if/#else/#endif` 分支；`HSE_VALUE` 条件编译与 `_Min_Stack_Size`（链接期保留符号，不是 `_estack` 栈顶大小）作为正反例写入。
+  - `SKILL.md` 加一条短指针指向 `evidence.md` 和 `ledger.md`，`code-implement` 不改。
+- 新增测试 5 条（focus +3、check-ledger +1、review-skill +1），**旧测试零修改、零放宽**。
+
+### 验证
+- `focus.test.mjs` → 56 pass；`check-ledger.test.mjs` → 32 pass；`review-skill.test.mjs` → 22 pass。
+- `npm test --silent` → **tests 237, pass 236, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK；`git diff --check` → 0。
+- 未提交、未推送；固件源码（`motor_control` 与 `D:\ST32_MX\000`）未改、未烧录。
+
+### 未验证/限制
+- 未重启 DSH；账本路径绑定与 wrap-up 参考读取在真实会话中的表现需重启后实测。
+- 路径绑定基于工具入参里的相对/绝对路径字符串规范化（统一小写与斜杠），未做真实文件系统 `realpath` 解析；符号链接/等价路径写法差异未覆盖。
+
+## 2026-12-23 v7.55（防“只发进度文字就结束未完成审查”）
+
+### 依据（session-9e4a271a）
+- 该会话 1 turn / 16 步 / 94.7 秒即结束，`turn/end` 记 `completed`，但最后一条助手消息（seq199）只有 `[reasoning, text]`、**没有任何 tool call**：文本是中文进度句 + 一个规范的 ```work-state``` 块（todos 里 4 项 `done:false`，源码一个 `.c` 都没读）。会话标题因此始终是「（未命名）」（首条用户消息是纯图片、无文本，整场 0 个 `session/title` 事件）。
+- 模型当时自己的 reasoning 原文：`I need to emit one now with a one-sentence progress update, then tool call.` —— 它本打算发完文字继续调工具，但生成在 text block 后就停了。
+- 推手是两条提醒同时挂在最后一个上下文快照里（seq198）：`coding:progress-reminder`（“Before your next tool call, tell the user in one sentence …”）与 `coding:work-state-missing`（“Emit one now in your assistant message: ```work-state``` …”）。两条都催“发消息”，但没说“必须和工具调用同一条消息”，于是模型把进度句 + work-state 拼进一段 text 就收尾了。
+- 同场还暴露效率损耗：前 3 步工具结果被上下文裁剪器连续 prune（seq21/34/44），v7.54 的 prune 重载封顶生效（`skill(code-review)` 只加载 2 次），模型改用 `fs.writeFileSync` 把 skill 正文落到工作区根目录 `.review-skill.md` 再分页读。
+
+### 变更
+- **G1 提醒措辞**：`PROGRESS_START` / `PROGRESS_AFTER_SPEECH` / 两条 `coding:work-state-missing` 文案都补上同一句硬约束：**“Put that message / Emit it in the SAME assistant message that also calls the tools — a progress message (or work-state block) without a tool call ends the turn, so never end the turn with progress text alone while work is unfinished.”**（保留旧测试依赖的关键词与句式结构。）
+- **G2 未完成审查的 turn-stopping 兜底**：新增 state `reportSeen` / `openTodos` / `sawToolCallAfterPrompt` 与 `REPORT_MARKERS`（结果卡 `**结果卡**`/`**Result card**`、`## Final report`、`## 审查结论`、`## 1. Conclusion`、`## 结论`）。`agent/turn-stopping` 时：若处于 review 回合、**没产出结果卡/报告**、且 work-state 里仍有未完成 todo，则用非 user 的 `coding-focus`/notice source steer 一次，把模型拉回去继续读文件并出报告。复用同一轮的 `stopSteers < 2` 硬上限（与改后 fix-verify 门共享），预算已进入 wrap-up/STOP 时不 steer（预算门负责收口）。
+- **G3 清理**：工作区根目录 `.review-skill.md`（27,528 字节）删除前与当前 `code-review/SKILL.md` 正文逐字符比对 **100% 一致**，确认为临时副本后删除（只删这一个文件）。
+
+### 验证
+- `focus.test.mjs` → 58 pass（新增 2 条 v7.55：文案同消息要求 + turn-stopping 兜底/报告已交付不拦/预算 STOP 不拦）。
+- `npm test --silent` → **tests 239, pass 238, fail 0, skipped 1**。
+- `npm run check:upstream --silent` → OK；`git diff --check` → 0；`.review-skill.md` 已不存在。
+- 未提交、未推送；固件源码未改、未烧录。
+
+### 未验证/限制
+- 未重启 DSH；新提醒措辞与 turn-stopping 兜底在真实会话中的效果未实测。
+- 兜底判定依赖助手文本里出现结果卡/报告标题标记（`REPORT_MARKERS`）与 work-state 的 `todos`；若模型用其他标题或把 todo 全标 done 而未真正完成，仍可能漏判。
+- 兜底最多 steer 2 次/轮，模型若连续两次都只发文字不调工具，第三个回合仍会以 `completed` 结束（与旧行为一致）。

@@ -32,6 +32,20 @@ DeepSeek Harness 的编码 Agent 预设与 Token 用量观测插件（bundle，�
 - **v7.39 判定收紧**：脚本“执行”统一要求调用形状（`node`/`npx` + 脚本路径），`Get-Content`/`Select-String`/注释提及不再算执行，`npx team-usage.js` 可识别；diff 复核证据只认脚本工具，`apply_patch` 补丁正文里出现 `git diff` 不再清除 fix-verify；check-ledger 需 `ledger: OK (findings <数字>` 才算通过（读源码文本不算）；删除 `isCodeReviewSkillEvent` 死代码。
 - **v7.40 宿主工具适配**：`sessions_list` / `sessions_read` / `sessions_search` 从拒绝列表移入 Coding 白名单，读取其他会话不再需要手工解压存档；`session_send_message` 仍被拒。上游契约不变（`check:upstream` OK、0 WARN）。
 - **v7.41 安全加固与审查修复**：合入 `fix/ptc-registry-fail-closed`（PTC root 不再回退到未过滤官方 root；日志/投影有界读取、拒绝符号链接与路径穿越、catalog 去重与上限；work-state 按不可信 JSON 渲染）并修复其两个回归（`renderWorkState` 缩减结构化字段以保证 payload 合法 JSON ≤1500 字符；handoff 保留 findings/files/locations/invariants/checks/risks）。`parseEvents` 仅容忍末尾未写完的半行；新增 GitHub Actions 测试 workflow（Node 24，`npm test`）。
+- **v7.42 残差式 work-state 修正**：把 work-state 的 `Stagnation ... N steps` 与 `Note: N repeated read(s)` 计数改为阈值分桶（4/8/16…；1/2/4/8…），同一桶内 runtime-context 文本逐字节不变，只有越阈才重发一条新修正；真实会话快照重放中 work-state 文本变化 30 → 15 次，重发字符 −46.3%。
+- **v7.43 grill-me 任务卡式拷问**：内置 `skills/grill-me`（仅用户触发，`disable-model-invocation: true`）。保留 design tree / frontier / rounds 方法；每轮先输出任务卡（Goals/Constraints/Acceptance/Context/Open questions，G1/C1/A1/K1/Q1 编号），再用 `ask_user_question` 逐项提问（推荐答案第一并带 (Recommended)），等回答后再下一轮；最终任务卡确认前不行动。
+- **v7.44 预算门文案冻结**：预算门 context 改用阈值标签（`lead steps limit 25 reached` / `team tokens limit 2000000 reached`），去掉 `(N left)` 倒计时，触发后文本保持稳定；重放会话快照变化 30→27 次（少 5,393 字符）。
+- **v7.45 审查质量缺口**：triage 新增 section F（scanned .c 不在 Makefile C_SOURCES → build-coverage 检查）；code-review work-state 标记改为强制；single-review 预算在 20 步提前发出固定 warning（留步数给 ledger/verify-quotes/team-usage 门禁）。
+- **v7.46 prune 死锁修复**：code-review 正文被 prune 且尚未写 checklist 时允许重载 skill 一次并立刻写 checklist；已写 checklist 则不重载；SKILL 提示加载后先写 checklist。
+- **v7.47 缓存导向**：persona 与 code-review SKILL 增加 reasoning 输出纪律（不在 reasoning 里起草报告），并禁止一次性 `inspect()` 整段 skill/大文件输出。
+- **v7.48 结果卡结论**：code-review 报告最前加一张紧凑「结果卡」（判定/范围/门禁/未验证），再按原七节展开。
+- **v7.49 机械提醒与纪律**：focus 增加 output-bloat 提醒与 75% token 预警；SKILL 加不要重读/child_process 用 pwsh/team-usage JSON 解析；triage 支持 `--makefile`。
+- **v7.50 预算与 team-usage 修复**：`--workspace --recent` 在 single 路由能选到 session；implement 预算改按 uncached 计数并加 75% 预警。
+- **v7.51 work-state 与 hunk 提醒**：加载 coding skill 后 2 步仍无 work-state block 时，focus 注入固定提醒；apply_patch 因旧行不是整行被拒后，下一次请求提示单行文件改用 edit 唯一子串或整行；code-implement SKILL 同步写明。
+- **v7.52 改代码链路六项加固**：work-state 跨 turn 提醒更新目标与待办；源码编辑和删除前无快照会被 guard 拒绝；编辑后缺 diff review 或重收 team-usage 时 turn-stopping 钩子会续跑（每轮至多 2 次）；禁止用重复 `skill` 加载分页（改用 `read` offset/limit）；`Build OK` 但退出码非 0 会触发核验提醒；team-usage 后继续执行工具会提示重收最新快照。
+- **v7.53 误伤根因修复**：编辑/快照/diff 判定只认真实执行且未报错的工具事件（不扫 `run_code` 脚本字符串，被拒调用不计入）；shell 动词按语句位置识别（不误判 `DEL` 标签），build 提醒只认真实构建命令；预算 STOP 时不强 steer，续跑消息改用通知型 `source` 不再抢占会话标题；work-state 兼容 `confirmedFacts` 与字符串待办；SKILL 要求改前确认真实构建/IDE 工程路径。
+- **v7.54 账本归属与防误报**：`check-ledger`/`verify-quotes` 只在本次写入或 `--ledger` 生成的账本路径上计数（`--help` 或旧账本无效），`check-ledger.mjs` 支持 `--expect-triage <N>`；预算收尾窗口内可限量读取 SKILL `references/*.md` 模板；prune 重载额度按会话封顶一次；SKILL 要求宏类结论回读 `#if` 上下文、不拿旧账本过门禁、编号结果与账本一致。
+- **v7.55 防提前收尾**：进度说明与 work-state 块必须和工具调用放在**同一条**助手消息里（只发文字会结束回合）；审查未产出结果卡且仍有未完成 todo 时，回合结束会被自动拉回继续（每轮至多 2 次，预算硬停时不打扰）。
 - **子代理时间账（v7.28）**：`team-usage.js` 为每个子代理输出 `elapsedSec`（catalog 创建→最后执行事件的墙钟跨度，忽略 `plugin:*` 更新，缺日志为 null）与总/平均/最慢/中断耗时汇总；这是墙钟跨度，可能包含等待与空闲间隔，不等于纯执行时间。
 
 以上改动仅在 `coding` 预设范围内生效，不影响同一 profile 中的其他预设。

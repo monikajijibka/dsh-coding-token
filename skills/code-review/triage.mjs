@@ -1,7 +1,7 @@
 /**
  * triage.mjs - zero-dependency mechanical hints for a C code review.
  *
- *   node triage.mjs <dir-or-file>... [--limit N] [--json] [--ledger <out.json>]
+ *   node triage.mjs <dir-or-file>... [--limit N] [--json] [--ledger <out.json>] [--makefile <path>]
  *
  * Three deterministic candidate lists (NOT findings - verify each):
  *   A. functions declared in a header that no .c/.h defines  (contract gap)
@@ -179,7 +179,63 @@ function headerDeclarations(code, fns) {
 }
 
 /** Analyze C sources and return the three candidate lists. Exported for tests. */
-export function analyze(roots) {
+/** Find the nearest Makefile above the scanned roots (up to 4 parent levels). */
+function findMakefile(roots) {
+  const found = []
+  for (const r of roots) {
+    let d
+    try { d = statSync(r).isDirectory() ? resolve(r) : dirname(resolve(r)) } catch { continue }
+    for (let depth = 0; depth < 4; depth++) {
+      for (const name of ['Makefile', 'makefile', 'GNUmakefile']) {
+        const p = join(d, name)
+        try { if (statSync(p).isFile()) { found.push({ path: p, depth }); break } } catch {}
+      }
+      const up = dirname(d)
+      if (up === d) break
+      d = up
+    }
+  }
+  found.sort((a, b) => a.depth - b.depth || a.path.localeCompare(b.path))
+  return found.length ? found[0].path : null
+}
+
+/** Parse `C_SOURCES` assignments (with backslash continuations) into .c paths. */
+export function parseCSources(text) {
+  const lines = String(text || '').split(/\r?\n/)
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\s*C_SOURCES\s*(?::=|\+=|\?=|=)\s*(.*)$/)
+    if (!m) continue
+    let body = m[1]
+    let k = i
+    while (body.trimEnd().endsWith('\\') && k + 1 < lines.length) {
+      k++
+      body = body.replace(/\\\s*$/, ' ') + ' ' + lines[k].trim()
+    }
+    for (const raw of body.split(/\s+/)) {
+      if (!raw) continue
+      const tok = raw.replace(/^["']|["']$/g, '').replace(/\\/g, '/')
+      if (/\.c$/i.test(tok)) out.push(tok)
+    }
+    i = k
+  }
+  return out
+}
+
+/** v7.45: scanned .c files not listed in a nearby Makefile's C_SOURCES (build coverage). */
+function buildCoverage(roots, files, makefileOverride) {
+  const makefile = makefileOverride ? resolve(makefileOverride) : findMakefile(roots)
+  if (!makefile) return { makefile: null, listed: 0, notBuilt: [] }
+  let listed
+  try { listed = parseCSources(readFileSync(makefile, 'utf8')) } catch { return { makefile, listed: 0, notBuilt: [], unreadable: true } }
+  const base = new Set(listed.map(x => x.split('/').pop().toLowerCase()))
+  const notBuilt = files
+    .filter(f => f.ext === '.c' && !base.has(f.full.split(/[\\/]/).pop().toLowerCase()))
+    .map(f => f.rel)
+  return { makefile: relative(process.cwd(), makefile).split('\\').join('/'), listed: listed.length, notBuilt }
+}
+
+export function analyze(roots, options = {}) {
   const allFiles = [...new Set(roots.flatMap(walk))].sort()
   // shortest unambiguous display paths: relative to the common directory of all scanned files
   let displayBase = process.cwd()
@@ -287,7 +343,7 @@ export function analyze(roots) {
   }
   modeSwitchClues.sort((a, b) => a.callee.localeCompare(b.callee))
 
-  return { roots, files: files.length, declaredNotDefined, multiWriterGlobals, multiCallerFunctions: annotatedCallerFunctions, guardBypassClues, modeSwitchClues }
+  return { roots, files: files.length, declaredNotDefined, multiWriterGlobals, multiCallerFunctions: annotatedCallerFunctions, guardBypassClues, modeSwitchClues, buildCoverage: buildCoverage(roots, files, options.makefile) }
 }
 
 /** Ledger skeleton: findings/guards empty; triage = 1 header line + one `group|name||` line per A/B/C entry. */
@@ -384,25 +440,36 @@ export function formatReport(res, limit = 60) {
     if (modeClues.length > limit) out.push('... (+' + (modeClues.length - limit) + ' more; raise --limit)')
   }
   out.push('')
+  const bc = res.buildCoverage || { makefile: null, listed: 0, notBuilt: [] }
+  out.push('## F. Build coverage: scanned .c files not in Makefile C_SOURCES (' + bc.notBuilt.length + ') - verify: legacy/unused vs missing from build (P2 candidate)')
+  if (!bc.makefile) out.push('(skipped: no Makefile found above the roots)')
+  else {
+    out.push('makefile: ' + bc.makefile + ' | C_SOURCES .c entries: ' + bc.listed)
+    if (!bc.notBuilt.length) out.push('(none)')
+    for (const f of bc.notBuilt.slice(0, limit)) out.push('- ' + f + ' - scanned but not in C_SOURCES; if the requested scope expects it compiled, file a P2 (dead hooks/protectors); a declared legacy file is only a note')
+    if (bc.notBuilt.length > limit) out.push('... (+' + (bc.notBuilt.length - limit) + ' more; raise --limit)')
+  }
+  out.push('')
   out.push('Next: for each guard/gate you saw, check its writer/caller list above; a guarded wrapper is not the only writer. Give EVERY A/B/C entry a disposition (finding or checked-no-issue + reason) - do not silently skip any; keep it cheap (one line from notes; deep-check only writer-like C entries whose callers include a guard/wrapper). Section D is only a clue: wrapper-cand = a caller that itself has >=2 callers; compare it with the other callers and verify each one goes through the same guard (a direct task/ISR/callback caller is a bypass candidate). Section E lists state-reset callees called by mode-switch-looking helpers: open each helper and check it clears ALL state the other modes consume (target/step timers/integrators), not only the fields it sets; sibling command handlers may clear state differently, so when filing a gate/trigger finding list only the entries you traced to the bad state - never generalize by name. An RMW race needs another context writing the SAME register (BSRR/ODR != CRL/CRH). Also fill the ledger route record before deep reading: route (fast/divide/fallback), files_requested/files_read/modules counted over the FULL requested scope (headers, sources, startup/assembly and collapsed folders - never only .c), keeping files_scanned from this run; >=~12 files or >=6 modules requires divide-and-verify (2-3 hunters + an independent verifier record per numbered finding).')
   return out.join('\n')
 }
 
 function main(argv) {
-  let limit = 60, asJson = false, ledgerPath = '', scopeMode = false
+  let limit = 60, asJson = false, ledgerPath = '', scopeMode = false, makefilePath = ''
   const roots = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--json') asJson = true
     else if (a === '--scope') scopeMode = true
+    else if (a === '--makefile') { makefilePath = argv[++i] || ''; if (!makefilePath) { console.error('--makefile needs a path'); process.exit(2) } }
     else if (a === '--ledger') { ledgerPath = argv[++i] || ''; if (!ledgerPath) { console.error('--ledger needs an output path'); process.exit(2) } }
     else if (a === '--limit') { limit = Number(argv[++i]); if (!Number.isFinite(limit) || limit < 1) limit = 60 }
-    else if (a === '-h' || a === '--help') { console.log('usage: node triage.mjs <dir-or-file>... [--limit N] [--json] [--scope] [--ledger <out.json>]'); process.exit(0) }
+    else if (a === '-h' || a === '--help') { console.log('usage: node triage.mjs <dir-or-file>... [--limit N] [--json] [--scope] [--ledger <out.json>] [--makefile <path>]'); process.exit(0) }
     else roots.push(a)
   }
-  if (!roots.length) { console.error('usage: node triage.mjs <dir-or-file>... [--limit N] [--json] [--scope] [--ledger <out.json>]'); process.exit(2) }
+  if (!roots.length) { console.error('usage: node triage.mjs <dir-or-file>... [--limit N] [--json] [--scope] [--ledger <out.json>] [--makefile <path>]'); process.exit(2) }
   if (scopeMode) { console.log(JSON.stringify(enumerateScope(roots), null, 2)); return }
-  const res = analyze(roots)
+  const res = analyze(roots, makefilePath ? { makefile: makefilePath } : {})
   if (ledgerPath) {
     const review_id = 'review-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
     const skel = writeLedgerSkeleton(res, ledgerPath, { review_id, generated_at: new Date().toISOString() })

@@ -2,6 +2,23 @@
 
 Read this before writing the final report. The report is INCOMPLETE without these parts, in this order:
 
+## Result card (v7.48, mandatory — FIRST, before section 1)
+
+Open the report with one compact result card (after the title, before section 1). It gives the verdict at a glance and does NOT replace the required parts below: all seven sections still follow, unchanged. Use the fixed labels, <=10 lines, and numbers identical to the ledger / mechanical-check output (files_requested from the ledger scope, finding counts from the ledger, the ledger and verify-quotes lines copied from their real output):
+
+```
+**结果卡**
+| 项 | 值 |
+|---|---|
+| 判定 | 无编号缺陷 / N 个确认缺陷（P0 a · P1 b · P2 c） |
+| 范围 | files_requested 20 · route single · unread 0 |
+| 门禁 | ledger OK (findings 0, triage 84, guards 9) · verify-quotes 0/0 pass |
+| 未验证 | 未编译 / 未上板 / 无 |
+```
+
+- **Never drop the result card, and keep findings numbers consistent (v7.54):** even when you also emit a ```work-state``` block in the final assistant message, start the report text with the result card (or put the work-state block at the very END of the message — the projection finds a fenced work-state block anywhere in the text). `files_requested`, `triage` M and `findings` N in the card/gates line MUST match the real check-ledger output of THIS review's ledger. Never print `ledger OK (findings 0...)` / `verify-quotes 0/0` above a list of numbered file:line defects presented as conclusions: verified numbered defects must be entries in the ledger `findings` with quotes passing verify-quotes; non-defect observations belong unnumbered under section 6 (suggestions), and every file:line cited there must still have been re-read on disk (never cite a line you admit you did not verify or whose context you skipped).
+If there are confirmed defects, add one `| 主要发现 | #1 <id> <path:line> — <one-line consequence> |` row; the verdict line stays a one-line summary. No other rows - details go in the sections below.
+
 ## Final report
 The report is INCOMPLETE without these parts, in this order:
 1. **Conclusion first.**

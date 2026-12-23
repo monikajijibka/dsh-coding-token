@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   emptyWorkState, applyWorkEvent, parseWorkStateMarker, mergeSemantic, invalidateFile,
   renderWorkState, workStateView, toolCallsOf, STAGNATION_THRESHOLD, phaseOutputTarget,
+  residualBucket,
 } from '../work-state.js'
 
 const marker = (obj) => ({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '```work-state\n' + JSON.stringify(obj) + '\n```' }] } } })
@@ -93,6 +94,7 @@ test('prune sets a no-reload notice only when active; handoff renders', () => {
   s = applyWorkEvent(s, skill('code-review'))
   s = applyWorkEvent(s, { type: 'compaction/prune', data: {} })
   assert.match(renderWorkState(s), /do NOT reload/)
+  assert.match(renderWorkState(s), /if not, reload the code-review skill ONCE/)
   s = applyWorkEvent(s, marker({ handoff: { summary: 'review done', files: ['main.c'], invariants: ['keep stop'] } }))
   assert.match(renderWorkState(s), /\"handoff\"/)
   assert.equal(workStateView(s).hasHandoff, true)
@@ -257,4 +259,69 @@ test('v7.41 handoff normalization and rendering keep documented fields', () => {
   const parsed = JSON.parse(m[1])
   assert.deepEqual(parsed.handoff.checks, ['build.cmd', 'boundary test'])
   assert.deepEqual(parsed.handoff.findings, ['P2-1'])
+})
+
+test('v7.42 residualBucket quantizes counters to doubling thresholds', () => {
+  assert.equal(residualBucket(0, 1), 0)
+  assert.equal(residualBucket(1, 1), 1)
+  assert.equal(residualBucket(2, 1), 2)
+  assert.equal(residualBucket(3, 1), 2)
+  assert.equal(residualBucket(4, 1), 4)
+  assert.equal(residualBucket(3, 4), 0)
+  assert.equal(residualBucket(4, 4), 4)
+  assert.equal(residualBucket(7, 4), 4)
+  assert.equal(residualBucket(8, 4), 8)
+  assert.equal(residualBucket(15, 4), 8)
+  assert.equal(residualBucket(16, 4), 16)
+  assert.equal(residualBucket(-1, 4), 0)
+  assert.equal(residualBucket(NaN, 4), 0)
+})
+
+test('v7.42 stagnation nudge text is byte-stable inside a bucket', () => {
+  let s = applyWorkEvent(emptyWorkState(), skill('code-implement'))
+  s = applyWorkEvent(s, read('a.c'))
+  for (let i = 0; i < STAGNATION_THRESHOLD; i++) s = applyWorkEvent(s, step())
+  const at4 = renderWorkState(s)
+  assert.match(at4, /Stagnation: no new evidence for ≥4 steps/)
+  for (let i = 5; i <= 7; i++) {
+    s = applyWorkEvent(s, step())
+    assert.equal(renderWorkState(s), at4, 'steps 5-7 stay in the 4-bucket')
+  }
+  s = applyWorkEvent(s, step())
+  const at8 = renderWorkState(s)
+  assert.match(at8, /Stagnation: no new evidence for ≥8 steps/)
+  assert.notEqual(at8, at4, 'crossing 8 emits a new residual correction')
+})
+
+test('v7.42 duplicate-read notice is byte-stable inside a bucket', () => {
+  let s = applyWorkEvent(emptyWorkState(), skill('code-implement'))
+  s = applyWorkEvent(s, read('a.c'))
+  s = applyWorkEvent(s, read('a.c'))
+  const at1 = renderWorkState(s)
+  assert.match(at1, /Note: ≥1 repeated read\(s\)/)
+  s = applyWorkEvent(s, read('a.c'))
+  const at2 = renderWorkState(s)
+  assert.match(at2, /Note: ≥2 repeated read\(s\)/)
+  assert.notEqual(at2, at1, 'crossing 2 emits a new residual correction')
+  s = applyWorkEvent(s, read('a.c'))
+  assert.equal(renderWorkState(s), at2, 'duplicateReads=3 stays in the 2-bucket')
+  s = applyWorkEvent(s, read('a.c'))
+  assert.match(renderWorkState(s), /Note: ≥4 repeated read\(s\)/)
+})
+
+test('v7.53 mergeSemantic accepts confirmedFacts and string facts/todos without losing existing fields', () => {
+  let s = emptyWorkState()
+  s = applyWorkEvent(s, marker({ goal: 'g', confirmedFacts: ['plain string fact', { text: 'typed fact', file: 'main.c' }], todos: ['string todo', { text: 'done todo', done: true }] }))
+  assert.equal(s.updates, 1)
+  assert.equal(s.facts.length, 2)
+  assert.equal(s.facts[0].text, 'plain string fact')
+  assert.equal(s.facts[1].file, 'main.c')
+  assert.equal(s.todos.length, 2)
+  assert.equal(s.todos[0].text, 'string todo')
+  assert.equal(s.todos[0].done, false)
+  assert.equal(s.todos[1].done, true)
+  // explicit facts key wins over confirmedFacts when both present
+  s = applyWorkEvent(s, marker({ facts: [{ text: 'canonical', file: 'b.c' }], confirmedFacts: ['ignored'] }))
+  assert.equal(s.facts.length, 1)
+  assert.equal(s.facts[0].text, 'canonical')
 })

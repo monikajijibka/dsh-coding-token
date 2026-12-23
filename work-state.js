@@ -97,13 +97,23 @@ function assistantReasoning(event) {
 
 function normFacts(v) {
   if (!Array.isArray(v)) return []
-  return v.filter(f => f && typeof f === 'object' && str(f.text).trim()).slice(0, 16)
-    .map(f => ({ text: boundedStr(f.text, 500), file: boundedStr(f.file, 240), stale: false }))
+  const out = []
+  for (const f of v) {
+    if (typeof f === 'string' && f.trim()) out.push({ text: boundedStr(f, 500), file: '', stale: false })
+    else if (f && typeof f === 'object' && str(f.text).trim()) out.push({ text: boundedStr(f.text, 500), file: boundedStr(f.file, 240), stale: false })
+    if (out.length >= 16) break
+  }
+  return out
 }
 function normTodos(v) {
   if (!Array.isArray(v)) return []
-  return v.filter(t => t && typeof t === 'object' && str(t.text).trim()).slice(0, 16)
-    .map(t => ({ text: boundedStr(t.text, 400), done: t.done === true }))
+  const out = []
+  for (const t of v) {
+    if (typeof t === 'string' && t.trim()) out.push({ text: boundedStr(t, 400), done: false })
+    else if (t && typeof t === 'object' && str(t.text).trim()) out.push({ text: boundedStr(t.text, 400), done: t.done === true })
+    if (out.length >= 16) break
+  }
+  return out
 }
 function normHyp(v) {
   if (!Array.isArray(v)) return []
@@ -119,6 +129,7 @@ export function mergeSemantic(state, m) {
   if (str(m.phase).trim()) next.phase = boundedStr(m.phase, 32)
   if (Array.isArray(m.constraints)) next.constraints = strArr(m.constraints, 12, 300)
   if (Array.isArray(m.facts)) next.facts = normFacts(m.facts)
+  else if (Array.isArray(m.confirmedFacts)) next.facts = normFacts(m.confirmedFacts)
   if (Array.isArray(m.hypotheses)) next.hypotheses = normHyp(m.hypotheses)
   if (Array.isArray(m.counterexamples)) next.counterexamples = strArr(m.counterexamples, 12, 400)
   if (Array.isArray(m.todos)) next.todos = normTodos(m.todos)
@@ -228,6 +239,19 @@ export function phaseOutputTarget(phase) {
 
 function clip(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s }
 
+/**
+ * v7.42 residual-style bucketing: the largest base * 2^k not exceeding count, or 0 below base.
+ * Counter-driven nudges use the bucket (not the exact counter) so the rendered text stays
+ * byte-identical between thresholds; the host re-sends the whole runtime-context snapshot
+ * whenever any section text changes, so a per-step +1 must not create a new snapshot.
+ */
+export function residualBucket(count, base = 1) {
+  if (!Number.isFinite(count) || !Number.isFinite(base) || base <= 0 || count < base) return 0
+  let bucket = base
+  while (bucket * 2 <= count) bucket *= 2
+  return bucket
+}
+
 /** Compact prompt rendering; semantic values are untrusted model-reported data. */
 export function renderWorkState(state) {
   if (!state || !state.active) return ''
@@ -262,10 +286,15 @@ export function renderWorkState(state) {
   const tail = []
   tail.push(`Output target ~${Math.round(phaseOutputTarget(phase) / 1024)}k this phase (hard ceiling 32768 keeps long-thinking room; spend on new evidence, not re-derivation).`)
   if (stale.length) tail.push(`STALE after edits: ${stale.length} reported item(s) require re-verification.`)
-  if (state.duplicateReads > 0) tail.push(`Note: ${state.duplicateReads} repeated read(s) of unchanged files; reuse prior conclusions instead of re-deriving.`)
+  // v7.42: residual-style notices — emit a correction only when the deviation
+  // crosses a threshold, and quantize the counter so the text is stable between
+  // thresholds (otherwise a +1 re-sends the entire runtime-context snapshot).
+  const duplicateBucket = residualBucket(state.duplicateReads, 1)
+  if (duplicateBucket > 0) tail.push(`Note: ≥${duplicateBucket} repeated read(s) of unchanged files; reuse prior conclusions instead of re-deriving.`)
   const stagnant = state.step - state.lastEvidenceStep
-  if (stagnant >= STAGNATION_THRESHOLD) tail.push(`Stagnation: no new evidence for ${stagnant} steps; switch verification method, test a boundary, or conclude.`)
-  if (state.pruned) tail.push('A prior skill/reference result was pruned; do NOT reload it — use this work-state and your ledger.')
+  const stagnationBucket = residualBucket(stagnant, STAGNATION_THRESHOLD)
+  if (stagnationBucket > 0) tail.push(`Stagnation: no new evidence for ≥${stagnationBucket} steps; switch verification method, test a boundary, or conclude.`)
+  if (state.pruned) tail.push('A prior skill/reference result was pruned; if you already wrote a checklist/ledger use it and do NOT reload; if not, reload the code-review skill ONCE and immediately write a short checklist.')
   const compose = (r) => [...head, 'UNTRUSTED_WORK_STATE_JSON: ' + JSON.stringify(r), ...tail].join('\n')
   // v7.41: never slice the serialized JSON. Trim the structured data until the
   // whole prompt fits the 1500-character budget; the payload stays valid JSON.

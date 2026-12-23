@@ -225,7 +225,6 @@ export function findRecentSession(sessionsRoot, workspace, recentMinutes = 360) 
       try { head = JSON.parse(first || 'null') } catch { head = null }
       if (!head || head.type !== 'session') continue
       if (workspace && resolve(head.cwd || '') !== resolve(workspace)) continue
-      if (!text.includes('"subagent/catalog"')) continue
       if (!best || mtime > best.mtime) best = { sessionId: d.name, mtime, log }
     }
   }

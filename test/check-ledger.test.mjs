@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkLedger, parseLedger } from '../skills/code-review/check-ledger.mjs'
+import { checkLedger, parseLedger, parseCliArgs } from '../skills/code-review/check-ledger.mjs'
 
 // v7.23: build a per-file coverage manifest consistent with the scope counters.
 const coverageFiles = (d) => {
@@ -660,4 +660,22 @@ test('v7.32 single route: large single-agent review with full gates passes; suba
   d = single(); d.triage = ['A=0 B=1 C=0']
   r = check(d)
   assert.equal(r.ok, false, 'single without triage dispositions fails the general gate')
+})
+
+
+test('v7.54 check-ledger expectTriage option and CLI parsing bind triage count', () => {
+  const d = syncCounts(good())
+  const n = checkLedger(d).counts.triage
+  assert.equal(n, d.triage.length - 1)
+  const ok = checkLedger(d, { expectTriage: n })
+  assert.equal(ok.ok, true, ok.errors.join('; '))
+  const bad = checkLedger(d, { expectTriage: n + 7 })
+  assert.equal(bad.ok, false, 'stale/mismatched triage count must fail')
+  assert.ok(bad.errors.some(e => /expect-triage/.test(e)))
+  // CLI parser supports flag before or after file, and = form, rejects non-int
+  assert.deepEqual(parseCliArgs(['.review-scratch/ledger.json', '--expect-triage', String(n)]), { file: '.review-scratch/ledger.json', expectTriage: n })
+  assert.deepEqual(parseCliArgs(['--expect-triage=' + n, 'a.json']), { file: 'a.json', expectTriage: n })
+  assert.ok(Number.isNaN(parseCliArgs(['a.json', '--expect-triage', 'abc']).expectTriage))
+  // without expectTriage the check behaves as before
+  assert.equal(checkLedger(d).ok, true)
 })

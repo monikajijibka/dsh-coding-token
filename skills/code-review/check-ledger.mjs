@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Mechanical structural check for a code-review ledger.
-// CLI: node check-ledger.mjs <ledger.json>
+// CLI: node check-ledger.mjs <ledger.json> [--expect-triage <N>]
 // Exits 0 only when findings/triage/guards, the route/scope record, and (for divide-and-verify)
 // the hunter/verifier records are structurally complete; prints `ledger: OK (...)`.
 import { readFileSync } from 'node:fs'
@@ -31,7 +31,7 @@ export function parseLedger(text) {
   return JSON.parse(String(text).replace(/^\uFEFF/, ''))
 }
 
-export function checkLedger(data) {
+export function checkLedger(data, options = {}) {
   const errors = []
   const err = (m) => errors.push(m)
   const obj = data && typeof data === 'object' && !Array.isArray(data) ? data : null
@@ -435,19 +435,44 @@ export function checkLedger(data) {
       }
     }
   }
+  // v7.54: optional binding to this round's triage output (--expect-triage N).
+  // A stale ledger from an earlier review with a different triage count fails.
+  const et = options && options.expectTriage
+  if (et !== undefined) {
+    if (!Number.isInteger(et) || et < 0) err('--expect-triage must be a non-negative integer')
+    else if (entryCount !== et) err(`--expect-triage ${et} does not match ledger triage count ${entryCount} (ledger is not from this review's triage)`)
+  }
   return { ok: errors.length === 0, errors, counts: { findings: findings ? findings.length : 0, triage: entryCount, guards: guards ? guards.length : 0 } }
 }
 
+export function parseCliArgs(argv) {
+  const pos = []
+  let expectTriage
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--expect-triage') {
+      const v = argv[++i]
+      expectTriage = v !== undefined && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : NaN
+    } else if (a.startsWith('--expect-triage=')) {
+      const v = a.slice('--expect-triage='.length)
+      expectTriage = v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : NaN
+    } else {
+      pos.push(a)
+    }
+  }
+  return { file: pos[0], expectTriage }
+}
+
 function main(argv) {
-  const file = argv[0]
-  if (!file || file === '-h' || file === '--help') {
-    console.log('usage: node check-ledger.mjs <ledger.json>')
-    process.exit(file ? 0 : 2)
+  const { file, expectTriage } = parseCliArgs(argv)
+  if (!file || file === '-h' || file === '--help' || Number.isNaN(expectTriage)) {
+    console.log('usage: node check-ledger.mjs <ledger.json> [--expect-triage <N>]')
+    process.exit(Number.isNaN(expectTriage) ? 2 : (file ? 0 : 2))
   }
   let data
   try { data = parseLedger(readFileSync(file, 'utf8')) }
   catch (e) { console.error('ledger: FAIL (cannot read/parse ' + file + ': ' + e.message + ')'); process.exit(1) }
-  const r = checkLedger(data)
+  const r = checkLedger(data, expectTriage !== undefined ? { expectTriage } : {})
   if (r.ok) {
     console.log(`ledger: OK (findings ${r.counts.findings}, triage ${r.counts.triage}, guards ${r.counts.guards})`)
     process.exit(0)

@@ -788,3 +788,218 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 - 本地 Git 仍无 fix/ptc-registry-fail-closed ref；工作树为 main + 分支 diff + 修复（未 commit）。
 
 - CI 首轮（93f78e8，run 50721224277）在 Node 24 的 “Run test suite” 失败：`ERR_UNSUPPORTED_DIR_IMPORT` — `test/` 目录参数在 Node 24 不被接受；改 `node --test --test-isolation=none`（默认发现）后本地 196（195 pass / 1 skip）通过，已重推。
+
+## 2026-12-23 v7.42 验证记录（残差式 work-state 修正）
+
+### 依据
+- 读取 session-e07d792e-1805-4674-b15f-1b07f766809a 的原始日志（zstd 解压）：68 次 runtime-context 快照、67 次含 coding:work-state，平均约 2564 字符；work-state 文本变化 30 次，其中 17 次只是计数器 +1（14 次 stagnation、3 次 duplicateReads）。
+- DSH 把所有 systemPrompt.context 拼成一个快照，任一文本变化都会整段重发；这些 +1 会白白重发整个快照。
+
+### 变更核对
+- work-state.js 新增 residualBucket；stagnation / duplicateReads 行改成分桶下界文案（≥4/≥8…；≥1/≥2/≥4…）；其它字段未动。
+
+### 验证命令与结果
+- `npm test --silent` → **tests 199, pass 198, fail 0, skipped 1**（skip：symlink creation not permitted in this environment，Windows 沙箱 EPERM）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 重放：按新分桶规则替换旧快照中的计数后，work-state 文本变化 30 → 15 次，重发快照字符 56,648 → 30,447（−26,201，−46.3%）。
+
+### 未验证/限制
+- 重放是文本级模拟（用 residualBucket 处理旧快照文本），不是新会话的端到端实测。
+- 未重启 DSH、未 commit/push。
+
+## 2026-12-23 v7.43 验证记录（内置 grill-me 任务卡式技能）
+
+### 依据
+- 用户截图：grill-me（仅用户 · A relentless interview to sharpen a plan or design.）；原文件 `~/.dsh/skills/grill-me/SKILL.md` frontmatter 含 `disable-model-invocation: true`，正文指向 grilling。
+- 真实 Coding 会话 session-e07d792e 的 skill-catalog：含 grilling，不含 grill-me（仅用户技能不进模型目录）。
+- DSH `ask_user_question` 参数：questions[{id, question, header, options[{label, description}], multi_select?}]；Coding 预设 allow 名单含 ask_user_question，禁 task/ui_card。
+
+### 变更核对
+- 新增 `skills/grill-me/SKILL.md`（仅用户；任务卡格式；ask_user_question 发卡）与 `test/grill-me.test.mjs`（2 条）。
+- 预设 `skill-filesystem.customSkillDirs` 已包含 dsh-coding-token/skills，package.json files 已含 skills，无需改配置。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/grill-me.test.mjs` → 2 pass。
+- `npm test --silent` → tests 201, pass 200, fail 0, skipped 1（skip：symlink 环境）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+
+### 未验证/限制
+- 未重启 DSH，未在真实 Coding 会话里点选 grill-me 验证任务卡渲染与回答流。
+
+## 2026-12-23 v7.44 验证记录（预算门 context 文案冻结）
+
+### 依据
+- session a5a9f675（Coding，v7.35 时代日志）：31 张 runtime-context 快照，30 次变化；5 张带 `coding:single-review-budget`，文案分别含 lead steps 25/26/27/28/29（后两张含 team tokens）——5 张的差异只有这些实时数字。
+- v7.36 的 single-review 文案还带 `(N left)` 倒计时（`focus.js` 旧代码）。
+
+### 变更核对
+- focus.js 新增 budgetLimitLabels；`coding:single-review-budget`、`coding:implement-budget` 的 reasons 用阈值标签，去掉 (N left)；guard 文案未动。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs` → 37 pass。
+- `npm test --silent` → tests 203, pass 202, fail 0, skipped 1（skip：symlink 环境）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- 重放：把 5 张预算文案按阈值标签归一化后，快照变化 30→27；被消掉的快照 seq 294/306/334，共 5,393 字符。
+
+### 未验证/限制
+- 文本级重放估算，不是新会话端到端实测。
+
+## 2026-12-23 v7.45 验证记录（审查质量缺口修复）
+
+### 依据
+- f9959fd5（26 步）与 b6c59d5f（29 步）的 work-state updates 均为 0；b6c59d5f 称 syscalls.c/sysmem.c 参与编译但 Makefile C_SOURCES 没有它们（mtime 12-19 未变）；25 步预算门在门禁前触发，需 wrap-up 补跑。
+
+### 变更核对
+- triage.mjs：findMakefile/parseCSources/buildCoverage；analyze 返回 buildCoverage；formatReport section F。
+- SKILL.md：F 处置 + work-state 强制（mandatory from v7.45）；SKILL 长度 26644 ≤ 27000（cap 26k→27k）。
+- focus.js：SINGLE_REVIEW_WARN_STEPS=20，20–24 步 warning，25 步 reached；warning 文案固定。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/triage.test.mjs` → 12 pass；`test/focus.test.mjs` → 38 pass；`test/review-skill.test.mjs` → 14 pass。
+- `npm test --silent` → tests 208, pass 207, fail 0, skipped 1（skip：symlink 环境）。
+- `npm run check:upstream --silent` → OK exit 0、0 WARN。
+- `git diff --check` → exit 0。
+- motor_control 试跑 triage → buildCoverage `{ makefile: 'motor_control/Makefile', listed: 19, notBuilt: ['Src/main_v1.c','Src/syscalls.c','Src/sysmem.c'] }`。
+
+### 未验证/限制
+- 未重启 DSH；模型行为（20 步提前收尾、写 work-state）需新会话实测。
+
+## 2026-12-23 v7.46 验证记录（prune 死锁修复）
+
+### 依据
+- session-14a17163：step1 `inspect(s.content)` 42,122 字符 → seq26 prune 10,015 token；step2 reasoning 说 “I haven't written anything”；之后无 triage/门禁、work-state 0。
+
+### 变更核对
+- PRUNE_RELOAD_NOTICE 两分支（已写 checklist→不重载；未写→重载一次并立刻写 checklist）；work-state pruned 行同样两分支；SKILL loading discipline 加“加载后先写 checklist”。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs test/review-skill.test.mjs` → 53 pass。
+- `npm test --silent` → tests 209, pass 208, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0。
+- `git diff --check` → exit 0；SKILL 长度 26836 ≤ 27000。
+
+### 未验证/限制
+- 未重启 DSH；模型行为需新会话实测。
+
+## 2026-12-23 v7.47 验证记录（缓存导向：reasoning 纪律 + 不整段 inspect）
+
+### 依据
+- session-14a17163 未命中 117,904：冷启动 11,383、前轮输出 25,695、新工具结果 80,826。step21 reasoning 48,124 字符→14,706 输出→step22 15,931 新输入。
+
+### 变更核对
+- persona（coding-static.json）加 “Never draft the final report inside reasoning”；SKILL 加 **Reasoning/output hygiene (v7.47)** 与不整段 inspect 规则；compatibility staticCoding 哈希同步；上限 persona 4700、SKILL 28000 测试同步。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/review-skill.test.mjs` → 15 pass；`test/focus.test.mjs` → 39 pass。
+- `npm test --silent` → tests 210, pass 209, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0。
+- `git diff --check` → exit 0。
+
+### 未验证/限制
+- prompt 级改动未在真实新会话量测缓存命中变化。
+
+## 2026-12-23 v7.48 验证记录（结果卡式结论排版）
+
+### 依据
+- 用户要求把 session-98739e10 的结论排版改成 Deep PTC 式；Coding 无 ui_card，改用 Markdown 结果卡。
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/review-skill.test.mjs` → 16 pass（含 v7.48 新用例）。
+- `npm test --silent` → tests 211, pass 210, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+
+### 未验证/限制
+- 未重启 DSH；新格式需新会话实测。
+
+## 2026-12-23 v7.49 验证记录（P1/P2/P3 修复）
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs` → 41 pass（含 v7.49 2 条：output-bloat 触发/清除/非 review；token 75% 预警冻结 → 2M reached）。
+- `node --test --test-isolation=none test/triage.test.mjs` → 13 pass（含 v7.49 --makefile 用例）。
+- `npm test --silent` → tests 216, pass 215, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+
+### 未验证/限制
+- 未重启 DSH；新机械提醒在真实会话中的效果未验。
+
+## 2026-12-23 v7.50 验证记录（team-usage single 路由 + implement uncached 预算）
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs` → 42 pass（含 v7.50 implement uncached 用例）。
+- `node --test --test-isolation=none test/team-usage.test.mjs` → 13 tests（12 pass / 1 skip）。
+- `npm test --silent` → tests 217, pass 216, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+- 数据核对：e3896d91 turn2 cacheRead 1,930,752，uncached=input 28,517 + output 7,221 = 35,738。
+
+### 未验证/限制
+- 未重启 DSH，未在真实会话验 `--workspace --recent` 是否选到正确 single session。
+
+## 2026-12-23 v7.51 验证记录（work-state 缺失提醒 + apply_patch 单行 hunk 规则）
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs` → 44 pass（含 2 条 v7.51：缺失提醒出现/消失、marker text/reasoning/非法；hunk 提示一次性）。
+- `node --test --test-isolation=none test/review-skill.test.mjs` → 19 pass（含 SKILL 单行 hunk 断言）。
+- `npm test --silent` → tests 220, pass 219, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+- 固件只读证据（未重编）：rebuild.log `compile_failures=0` / `LINK_EXIT=0`；`001.map` 含 `Reset_Handler`、`startup.o`、`syscalls.o`、`sysmem.o`；`motor_control/Makefile` 的 OBJECTS 含 `ASM_SOURCES`。
+- 事件重放（非新模型回合）：e3896d91 的 `work-state-missing` 在 turn1 seq61、turn2 seq402 出现；seq507 FS_PATCH_MISMATCH 后 `patch-hunk-mismatch` 出现。turn3 没重载 skill，per-turn 范围不触发；旧模型在提醒持续时仍未写 block，行为是否纠正未验。
+
+### 未验证/限制
+- 未重启 DSH；新 context 在真实会话的效果未验。
+- 未重新编译/烧录；固件仅核对既有日志与 makefile。
+
+## 2026-12-23 v7.52 验证记录（跨 turn work-state + 快照/fix-verify 硬门 + skill/build/usage 六项）
+
+### 验证命令与结果
+- `node --test --test-isolation=none test/focus.test.mjs` → 49 pass（含 5 条 v7.52：跨 turn work-state、快照 guard 与放行、turn-stopping steer 与 cap、skill 重载许可、build exit 与 team-usage stale）。
+- `node --test --test-isolation=none test/review-skill.test.mjs` → 20 pass（SKILL 长度 ≤28000 实测 27853）。
+- `npm test --silent` → tests 226, pass 225, fail 0, skipped 1。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+- 端到端状态机模拟（guard 在 dispatch 前调用）：6/6 步骤符合预期（未快照删除拒、快照后放行、缺验证收尾 steer、补齐后放行）。
+- 既有回归：v7.50 / v7.51 测试全部保留未改，0 放宽。
+
+### 未验证/限制
+- 未重启 DSH；guard / turn-stopping steer 在真实 Coding 会话中的触发未实测。
+- `motor_control` 构建脚本未修改（未动固件，未烧录）。
+
+## 2026-12-23 v7.53 验证记录（v7.52 门误伤根因修复）
+
+### 验证命令与结果
+- focus.test → 53 pass；work-state.test → 24 pass；review-skill.test → 21 pass。
+- `npm test --silent` → tests 232, pass 231, fail 0, skipped 1（exit 0）。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+- `session-cb8bdc8c` 历史事件回放（只读、非新模型回合）：
+  - 原 5 个 steer 点 [387, 582, 600, 817, 834] 下新钩子决策依次为 [false, true(仅 diff review), false, true(仅 diff review), false]。
+  - 整场 `buildExitNonZero` 变化次数 = 0。
+  - work-state 投影 `updates=4`、`facts=3`（原代码为 0）。
+- 临时文件 `.review-skill.md`：删除前确认与当前 SKILL 正文前 27,453 字符 100% 相同，已删除，`Test-Path` = False。
+
+### 未验证/限制
+- 未重启 DSH；自定义 `source.kind='coding-focus'` 的 steer 在真实会话中的落盘、标题忽略与 UI 紧凑行未实测。
+- 固件目录 `motor_control` / `D:\ST32_MX\000` 源码均未改动。
+
+## 2026-12-23 v7.54 验证记录（账本归属绑定与 SKILL 防误报）
+
+### 验证命令与结果
+- focus.test → 56 pass；check-ledger.test → 32 pass；review-skill.test → 22 pass。
+- `npm test --silent` → tests 237, pass 236, fail 0, skipped 1（exit 0）。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0（修复了 evidence.md 末尾空行后复跑归零）。
+- `SKILL.md` 文件总长 27,991 ≤ 28,000（未改长度断言）。
+
+### 未验证/限制
+- 未重启 DSH；新绑定与参考读取规则未在真实会话实测。
+- 路径比较为字符串规范化，未做 realpath。
+
+## 2026-12-23 v7.55 验证记录（防纯进度文字结束未完成审查）
+
+### 验证命令与结果
+- focus.test → 58 pass（新增 v7.55 两条）。
+- `npm test --silent` → tests 239, pass 238, fail 0, skipped 1（exit 0）。
+- `npm run check:upstream --silent` → OK exit 0；`git diff --check` → exit 0。
+- `.review-skill.md`：删除前与当前 SKILL 正文前 27,528 字符 100% 相同，删除后 `Test-Path` = False。
+
+### 未验证/限制
+- 未重启 DSH；提醒措辞与 turn-stopping 兜底未在真实会话实测。

@@ -313,3 +313,98 @@
 - **测试脚本**：package.json 必须是 `node --test --test-isolation=none` 与 README 一致（沙箱/CI 都可用；默认隔离会 spawn 子进程，在本地沙箱 EPERM）。.github/workflows/test.yml 用 Node 24（Node 22 只有 experimental-test-isolation）。
 - **文档同步**：分支 diff + 修复后必须在 CHANGELOG/VERIFICATION/MAINTENANCE/README 记 v7.41；不要出现 README 命令与 package.json 不一致。
 - **验证**：npm test 196（195 pass / 1 skipped symlink env）、check:upstream OK 0 WARN、git diff --check 0。未提交未推送；需自行提交分支/PR。
+
+## 2026-12-23 v7.42：残差式 work-state 修正（阈值分桶）
+
+- **计数器分桶**：`residualBucket(count, base)` 取 ≤count 的最大 base·2^k（低于 base 为 0）。`renderWorkState` 的 stagnation 行用 base=STAGNATION_THRESHOLD，duplicateReads 行用 base=1；文案写“≥N”，不再写精确计数。同一桶内文本必须逐字节一致（有测试）；不要退回每步 +1 的数字——DSH 任一 context 文本变化都会整段重发 runtime-context 快照。
+- **改阈值**：STAGNATION_THRESHOLD 仍为 4，分桶底数随它走；改阈值时同步 work-state.test 的 v7.42 用例与 coding-eval。
+- **验证**：npm test 199（198 pass / 1 skip）、check:upstream OK 0 WARN、diff-check 0；重放 session-e07d792e 快照变化 30→15 次、重发字符 56,648→30,447。
+
+## 2026-12-23 v7.43：内置 grill-me（仅用户的任务卡式拷问）
+
+- **仅用户技能**：`skills/grill-me/SKILL.md` 必须保留 `disable-model-invocation: true`（DSH 语义：modelInvocable=false、userInvocable=true）；不要改 false，否则它会进入模型 skill 目录并被自动调用。
+- **任务卡格式**：每轮先在回复正文输出 `Task card v<N> — awaiting your answers` 任务卡（Goals/Constraints/Acceptance/Context/Open questions；G1/C1/A1/K1/Q1 编号；[user]/[inferred] 标注），再调用一次 `ask_user_question`（一次一轮、推荐项第一并带 "(Recommended)"、等回答后再下一轮）。frontier 清空后发最终任务卡并等用户确认，确认前不行动。
+- **工具边界**：Coding 预设允许 ask_user_question，但没有 Deep PTC 的 task / ui_card；不要写调用 task/ui_card 的指令。若将来 Coding 放开这些工具，可再升级任务卡为原生卡。
+- **验证**：npm test 201（200 pass / 1 skip）、check:upstream OK 0 WARN、diff-check 0；需重启 DSH 后人工点选 grill-me 验证卡片。
+
+## 2026-12-23 v7.44：预算门 context 文案冻结在阈值
+
+- **context 文案不能带实时计数**：`reviewBudgetGate` reasons 带 `lead steps 26 >= 25`、`team tokens 2156612 >= 2000000` 等实时数字；context 里用 `budgetLimitLabels(gate, limits)` 映射成 `lead steps limit 25 reached` / `team tokens limit 2000000 reached`。`coding:single-review-budget` / `coding:implement-budget` 不要再用 `gate.reasons.join()` 直接拼。
+- **不要倒计时**：wrap-up 文案不能再写 `(N left)`；只用固定的 `${allowance} wrap-up steps`。allowance 用尽切换 STOP 文案（仍用阈值标签）。
+- **guard 不受影响**：guard 的 tool-error 文案保留实时数字（不进 runtime-context 快照），相关测试断言保持。
+- **验证**：npm test 203（202 pass / 1 skip）、check:upstream OK、diff --check 0；重放 a5a9f675 30→27 次变化、省 5,393 字符。
+
+## 2026-12-23 v7.45：审查质量缺口（C_SOURCES 覆盖 / work-state 强制 / 20 步提前提醒）
+
+- **triage section F**：`buildCoverage` 从 roots 向上找 `Makefile`/`makefile`/`GNUmakefile`（最多 4 层），解析 `C_SOURCES`（含 `\` 续行）按 basename 比对 scanned `.c`；`notBuilt` 非空要在报告里处置：请求范围内非 legacy → P2 候选，legacy → note；找不到 Makefile → 明说 skipped。改解析要同步 triage.test。
+- **work-state 强制**：code-review SKILL 要求加载后必须发 ```work-state``` 块，最终报告前更新；`codingWorkState.updates` 为 0 即不完整。改文案同步 review-skill.test 与 coding-eval。
+- **20 步 warning**：`SINGLE_REVIEW_WARN_STEPS=20`（`focus.js`）；`coding:single-review-budget` 在 20–24 步返回固定文案（不含实时数字），25 步仍走 reached。改阈值同步 focus.test。
+- **SKILL core 长度上限**：26k→27k（v7.45 因 work-state 强制与 F 说明增加约 650 字符，26644 ≤ 27000）。
+- **验证**：npm test 208（207 pass / 1 skip）、check:upstream OK、diff-check 0；motor_control triage notBuilt = main_v1.c/syscalls.c/sysmem.c。
+
+## 2026-12-23 v7.46：prune 死锁（没有 checklist 时允许重载一次）
+
+- `focus.js` PRUNE_RELOAD_NOTICE：两分支文案（已写 checklist → 不重载；没写 → 重载一次并立刻写 checklist）。改文案同步 focus.test 与 review-skill.test。
+- `work-state.js` pruned 行同上；改后同步 work-state.test 的 /do NOT reload/ 与 /if not, reload the code-review skill ONCE/ 断言。
+- SKILL loading discipline：加载后先写 checklist（在大量读文件之前）；已写则不重载，没写则重载一次。SKILL 26836 ≤ 27000。
+- 根因：step1 把整段 skill 正文 inspect 出来 42k 字符，下一步前被 prune，模型从未看到 triage/门禁要求。
+
+## 2026-12-23 v7.47：缓存导向的 reasoning 输出纪律 + 不整段 inspect
+
+- persona（presets/coding-static.json）：Reasoning terse 句加 “Never draft the final report inside reasoning … reasoning is re-billed as uncached input next step.”；persona 上限 4500→4700（测试 focus.test 同步）。
+- code-review/SKILL.md：**Reasoning/output hygiene (v7.47)**；run_code 不 `inspect()` 整段 skill 正文/整份文件/长 glob，只打印需要的片段；SKILL 上限 27000→28000。
+- 改 `presets/coding-static.json` 后必须同步 `compatibility.json` 的 `snapshots.staticCoding.sha256`（test/upstream-contract.test.mjs 校验），否则上游契约测试失败。
+
+## 2026-12-23 v7.48：结果卡（Result card）式结论排版
+
+- `references/report.md` 顶部新增强制的 **Result card (v7.48)**：标题后、第 1 节前，≤10 行，固定标签 判定 / 范围 / 门禁 / 未验证；有缺陷可加一行 主要发现。数字必须与 ledger / check-ledger / verify-quotes 输出一致。原七节保留不变。
+- 改这个模板时同步 `test/review-skill.test.mjs` 的 v7.48 断言；Coding 预设没有 ui_card，不要写调用 ui_card 的指示。
+
+## 2026-12-23 v7.49：P1/P2/P3 修复
+
+- `focus.js`：`OUTPUT_BLOAT_TOKENS=8192` → `coding:output-bloat-notice`（review 模式，上一 step outputTokens≥阈值时）。state 的 `lastOutputTokens` 在 assistant/message 更新、turn/start 归零。改阈值同步 focus.test 的 v7.49 用例；文案写死（不要写随 step 变化的数字——会破坏 context 快照缓存）。
+- `SINGLE_REVIEW_TOKEN_WARN_RATIO=0.75` → token 预警文案（固定 ≥75% 字样）；与 v7.45 的 20 步 warning 并存。
+- SKILL 长度断言 28,000：v7.49 SKILL 27839；再加文字前先看余量。
+- `triage.mjs --makefile <path>`：`analyze(roots, { makefile })` 传到 buildCoverage。
+
+## 2026-12-23 v7.50：single 路由 team-usage 可发现 + implement 预算 uncached 计数
+
+- `findRecentSession` 不再要求 `"subagent/catalog"`（v7.27 的那个条件把 single 路由排除在外）；最近的同 workspace session 都能被选中。改这条要同步 team-usage.test 的 v7.50 用例。
+- `focus.js` 新增 `turnUncachedTokens`（input+output+cacheWrite，不含 cacheRead）；**implement 预算**（1.5M）guard/context 用它，review 预算（2M）仍用 `turnTokens`。implement 在 75%（1,125,000）发固定 `Implement budget warning (v7.50)`。
+
+## 2026-12-23 v7.51：work-state 缺失机械提醒 + apply_patch 单行 hunk 规则
+
+- `focus.js` 新 state `skillStep` / `workStateSeen` / `patchMismatchNotice`：`turn/start` 重置；`skillStep = state.steps` 只在 coding skill 事件设置；`assistant/message` 用 `parseWorkStateMarker`（text 或 reasoning）置 `workStateSeen`。
+- 提醒文案固定：`coding:work-state-missing`（order 132）在 `steps - skillStep >= 2` 且未见到有效 block 时；`coding:patch-hunk-mismatch`（order 133）只在 `FS_PATCH_MISMATCH` 后一个请求出现，`assistant/message` 清除。改文案要同步 focus.test 的 v7.51 case（不含实时计数，避免每步快照重发）。
+- SKILL: hunk 的 -/+ 行必须整个文件行（不是前缀）；单行文件用 `edit` 唯一子串或整行。v7.49 旧测试仍要求 exact-lines 子句。
+- 固件：不要把 `startup.o` 加进 `build/link.rsp`；正式 `motor_control/Makefile` 的 OBJECTS 已包含 startup，审查 rebuild 脚本还显式传 `startup.o`。`build/` 只是审查工作副本的构建目录。
+
+## 2026-12-23 v7.52：改代码链路六项加固
+
+- work-state 跨 turn：区分 `turnSkillLoaded`（本轮是否加载 skill）与 `codingSessionActive`（本会话是否加载过 coding skill，不随 turn/start 清）。`coding:work-state-missing` 同时服务两种情况，文案固定、均不含实时计数。
+- 快照 guard 在现有 budget guard 内最前（因此 `calls.guard.length` 仍为 2，`rawGuard` 测试口不变）：`isNonScratchSourceEdit` 只拦有具体路径的编辑与非构建中间产物的 shell 删除/覆写。改快照判定要同步 focus.test v7.52 用例。
+- `agent/turn-stopping` 用 `agent.steer`（plain message object，`id` 用 `crypto.randomUUID()`，不新增 `@deepseek-ai/dsh-llm` 裸依赖）；每轮硬上限 `stopSteers < 2`。reason 异常时静默放行并 `warnOnce`。
+- 统计 skill 加载次数只看 `tool/call` 与 `tool/ptc-dispatch` 且 `!data.isError`（被 guard 拒绝的 dispatch 也会落事件，绝不能计数）。`pruneReloadAllowance` 消费一次即清。
+- build exit 只看构建命令或 label 含 build/make/npm 的 job，普通命令失败不置 `buildExitNonZero`；teamUsageStale 只看 team-usage 之后的非 team-usage 成功 dispatch，纯文字 Q&A 不触发。
+
+## 2026-12-23 v7.53：v7.52 门误伤修复（事件源与语句解析契约）
+
+- **铁律：编辑/diff/快照/build 判定绝不扫 `run_code` 的 `code` 或 `assistant/message` 工具参数。** 只认 `tool/ptc-dispatch` 非错误事件；native `tool/call` 是 guard 前写入的（BatchSettlement.start），必须经 `pendingNative` 缓冲到无错 `tool/result` 才算执行。team-usage / triage / check-ledger / verify-quotes 的调用闩锁仍允许扫 `run_code`（v7.38 契约）。
+- shell 判定统一走 `shellCommandOf`（只读 pwsh/bash 的 command）与 `shellCommandStatements`（语句位置动词头）；不要用裸正则 `\bdel\b`/`\brm\b` 扫整段命令，否则 `'DEL '+$rel`、路径过滤里的 `build` 都会误伤。
+- `buildCmdSeq` 必须在下一次 `tool/result` 消费后清零；`job/settled` 用 `isBuildCommandText(label)`。
+- `agent/turn-stopping` steer 前检查 `wrapAtStep` 与预算 gate（预算已 STOP 时让预算门收口）；source 用 `{ kind: 'coding-focus', form: 'notice', summary }`，不要用 `'user'`（会触发 `dsh-session-title` 的 `sessionTitleUserMessageOf`）。
+- work-state 解析器继续兼容 `confirmedFacts` 和字符串 todos（模型实测高频输出），同时提醒文案直接给 `"facts"`/`"todos"` 字段名。
+
+## 2026-12-23 v7.54：账本归属绑定、参考模板读取与 prune 封顶
+
+- `focus.js` 的 `writtenLedgers` 记录本会话写入/triage --ledger 的账本路径（跨 turn 保留）；gate pass 绑定 `ledgerOkPath`（check-ledger 与 verify-quotes 必须同一路径）。`.review-scratch/ledger.json` 作为旧测试兼容的默认规范路径，但前提是本轮已执行过 `triage.mjs`（`gateTriage`）。改规则须同步 v7.38 与 v7.54 两组测试。
+- `scriptPositionalArg` 用正则取 node 脚本后第一个非 flag 参数，`--help` 返回 null。
+- `--expect-triage` 的数值口径是 `checkLedger().counts.triage`（A+B+C 非 header 行数，即输出里的 `triage M`），不是 `ledger.triage.length`。改口径要同步 ledger.md 说明与测试。
+- wrap-up 参考读取上限 `refReadsAfterGate < 4`（order/位置在 wrap-up 硬上限 `state.steps > wrapAtStep + allowance` 检查之后），硬收尾耗尽时不可绕过。
+- prune 重载：`pruneReloadUsed` 全会话只消费一次，且 guard 另有 `prevCount < 2` 双保险。SKILL.md 全文件长度硬限 28,000（coreText = 整个文件），长规则写进 references/*.md，SKILL 只放指针。
+
+## 2026-12-23 v7.55：同消息工具调用纪律 + 未完成审查兜底
+
+- 两条 progress 文案与两条 work-state-missing 文案都含 `SAME assistant message that also calls the tools`；改文案时保留旧测试依赖的关键词（`started this turn with 5 tool steps and no visible text`、`last 5 tool steps had no visible assistant text`、`Honor an explicit request for silence`、`No fenced work-state JSON block has been emitted`、`Work-state was not updated in this turn`）。
+- `agent/turn-stopping` 现在有两个门：改后 fix-verify/team-usage 门（v7.52）与未完成审查门（v7.55，条件：reviewActive && !reportSeen && openTodos>0），共享 `state.stopSteers < 2`（每轮总上限 2）与 `coding-focus`/notice source；预算 wrap-up/STOP 时两者都不 steer。
+- `reportSeen` 由 `REPORT_MARKERS`（结果卡/报告标题）在助手可见文本里匹配；`openTodos` 从助手文本里的 ```work-state``` JSON 块解析 `todos[].done !== true` 计数。

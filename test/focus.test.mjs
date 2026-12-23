@@ -218,9 +218,9 @@ test('manifest exports ./focus and patch mounts the focus row inside the coding 
   assert.match(persona, /must go red when you break the implementation/)
   assert.match(persona, /Hand off in three lines: changed \/ not changed \/ known risks and unverified items/)
   // budget applies to the de-indented persona content the model actually sees;
-  // raised 4000->4500 in v7.2 for the review protocol (+~430 chars, ~110 tokens/request)
+  // raised 4000->4500 in v7.2 for the review protocol; 4500->4700 in v7.47 for the reasoning-report rule
   const content = persona
-  assert.ok(content.length <= 4500, 'persona content should stay within 4500 chars, got ' + content.length)
+  assert.ok(content.length <= 4700, 'persona content should stay within 4700 chars, got ' + content.length) // v7.47: 4500->4700 for the reasoning-report rule
 })
 
 
@@ -406,8 +406,8 @@ test('v7.31 prune notice: one context injection after prune, cleared by the next
   h.loadReview()
   assert.equal(h.text(), '')
   h.emit('compaction/prune', { shadowedTokenCount: 12487 })
-  assert.match(h.text(), /Do NOT reload the code-review skill or its references/)
-  assert.match(h.text(), /compact checklist\/ledger you already wrote/)
+  assert.match(h.text(), /If you already wrote a compact checklist\/ledger, use it and do NOT reload the code-review skill or its references/)
+  assert.match(h.text(), /If you have NOT written one yet, reload the code-review skill ONCE now/)
   h.assistant()
   assert.equal(h.text(), '', 'the notice is consumed by the next request')
 })
@@ -421,7 +421,7 @@ test('v7.35 single-review budget: 25 steps/2M blocks read/grep/glob, shows conte
   assert.ok(singleCtx, 'single-review budget context registered')
   for (let i = 0; i < 24; i++) h.assistant()
   assert.equal(h.guard('read'), undefined, '24 steps is still allowed')
-  assert.equal(singleCtx.text({ agent: { session: h.session } }), '')
+  assert.match(singleCtx.text({ agent: { session: h.session } }), /Single-review budget warning \(v7\.45\)/)
   h.assistant()
   assert.match(h.guard('read'), /single-review budget STOP.*lead steps 25 >= 25/)
   assert.match(h.guard('grep'), /single-review budget STOP/)
@@ -429,7 +429,7 @@ test('v7.35 single-review budget: 25 steps/2M blocks read/grep/glob, shows conte
   assert.equal(h.guard('write'), undefined, 'writing the report stays allowed')
   assert.equal(h.guard('pwsh'), undefined, 'final ledger/quote gates stay allowed')
   assert.equal(h.guard('interrupt_agent'), undefined, 'interrupt stays allowed')
-  assert.match(singleCtx.text({ agent: { session: h.session } }), /Single-review budget reached.*lead steps 25 >= 25/)
+  assert.match(singleCtx.text({ agent: { session: h.session } }), /Single-review budget reached.*lead steps limit 25 reached/)
 })
 
 test('v7.35 single-review budget: 2M lead tokens also triggers the wrap-up context and blocks exploration', () => {
@@ -439,7 +439,7 @@ test('v7.35 single-review budget: 2M lead tokens also triggers the wrap-up conte
   h.emit('assistant/message', { message: { content: [{ type: 'tool-call', name: 'run_code' }], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 2000000, cacheWriteTokens: 0 } } })
   assert.match(h.guard('read'), /single-review budget STOP.*team tokens 2000000 >= 2000000/)
   const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:single-review-budget')
-  assert.match(c.text({ agent: { session: h.session } }), /2M|2000000/)
+  assert.match(c.text({ agent: { session: h.session } }), /team tokens limit 2000000 reached/)
 })
 
 test('v7.36 closeout: missing team-usage after a review turn pends a context until team-usage runs', () => {
@@ -487,7 +487,7 @@ test('v7.38 mechanical gates need passing output, not just invocation', () => {
   h.emit('tool/result', { message: { content: [{ type: 'text', text: 'ledger: FAIL (2 errors)' }] } })
   assert.match(t(), /check-ledger\.mjs/, 'a failing result does not satisfy the gate')
   h.emit('tool/result', { message: { content: [{ type: 'text', text: 'ledger: OK (findings 1, triage 85, guards 8)' }] } })
-  assert.ok(!/check-ledger\.mjs/.test(t()))
+  assert.ok(!t().includes('check-ledger.mjs (must print'))
   h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/skills/code-review/verify-quotes.mjs .review-scratch/ledger.json' } })
   h.emit('tool/result', { message: { content: [{ type: 'text', text: 'summary: 2 pass, 1 fail, 3 total' }] } })
   assert.match(t(), /verify-quotes\.mjs/, 'a result with failures does not satisfy the gate')
@@ -652,4 +652,546 @@ test('v7.31 review budget fails closed when team usage omits a child', () => {
   h.loadReview()
   h.assistant()
   assert.match(h.guard('subagent'), /review budget STOP.*team.totalTokens unavailable/)
+})
+
+test('v7.44 single-review budget context text freezes at threshold labels instead of live counters', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:single-review-budget')
+  const t = () => c.text({ agent: { session: h.session } })
+  for (let i = 0; i < 25; i++) h.assistant()
+  const at25 = t()
+  assert.match(at25, /Single-review budget reached \(v7\.44\): lead steps limit 25 reached/)
+  assert.ok(!/left\)/.test(at25), 'no wrap-up countdown')
+  assert.match(h.guard('read'), /single-review budget STOP.*lead steps 25 >= 25/, 'guard keeps the live counter')
+  h.assistant()
+  assert.equal(t(), at25, 'step 26 keeps the frozen label')
+  h.assistant()
+  assert.equal(t(), at25, 'step 27 keeps the frozen label')
+  h.emit('assistant/message', { message: { content: [{ type: 'tool-call', name: 'run_code' }], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 2000000, cacheWriteTokens: 0 } } })
+  const both = t()
+  assert.notEqual(both, at25)
+  assert.match(both, /team tokens limit 2000000 reached/, 'a new limit kind still produces a new frozen label')
+  h.assistant()
+  assert.match(t(), /Single-review budget STOP \(v7\.44\): lead steps limit 25 reached; team tokens limit 2000000 reached/)
+  const stopped = t()
+  h.assistant()
+  assert.equal(t(), stopped, 'STOP text is frozen too')
+})
+
+test('v7.44 implement budget context text is frozen after the gate opens', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.emit('tool/ptc-dispatch', { name: 'skill', arguments: { name: 'code-implement' } })
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:implement-budget')
+  for (let i = 0; i < 15; i++) h.assistant()
+  const at15 = c.text({ agent: { session: h.session } })
+  assert.match(at15, /Implement budget reached \(v7\.44\): lead steps limit 15 reached/)
+  h.assistant()
+  assert.equal(c.text({ agent: { session: h.session } }), at15, 'step 16 keeps the frozen label')
+})
+
+test('v7.45 single-review budget emits a fixed early warning from step 20', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:single-review-budget')
+  const t = () => c.text({ agent: { session: h.session } })
+  for (let i = 0; i < 19; i++) h.assistant()
+  assert.equal(t(), '', 'no warning before step 20')
+  h.assistant()
+  const at20 = t()
+  assert.match(at20, /Single-review budget warning \(v7\.45\): you are near the 25-step limit/)
+  for (let i = 21; i <= 24; i++) { h.assistant(); assert.equal(t(), at20, 'warning text is fixed at step ' + i) }
+  h.assistant()
+  assert.match(t(), /Single-review budget reached \(v7\.44\): lead steps limit 25 reached/)
+  assert.notEqual(t(), at20)
+})
+
+test('v7.46 prune notice allows one reload only when no checklist exists', () => {
+  const usage = { team: { totalTokens: 1000 } }
+  const h = budgetHarness(() => usage)
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  h.emit('compaction/prune', { shadowedTokenCount: 12487 })
+  const txt = h.text()
+  assert.match(txt, /If you already wrote a compact checklist\/ledger, use it and do NOT reload/)
+  assert.match(txt, /If you have NOT written one yet, reload the code-review skill ONCE now and immediately write a short checklist/)
+})
+
+test('v7.49 output-bloat notice fires on the step after a >=8192-token output', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:output-bloat-notice')
+  assert.ok(c, 'v7.49 context coding:output-bloat-notice is registered')
+  const t = () => c.text({ agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  assert.equal(t(), '', 'no notice before any step')
+  h.emit('assistant/message', { usage: { outputTokens: 5000 }, message: { content: [] } })
+  assert.equal(t(), '', 'below threshold keeps the context empty')
+  h.emit('assistant/message', { usage: { outputTokens: 12000 }, message: { content: [] } })
+  assert.match(t(), /previous step emitted a very large output/)
+  h.emit('assistant/message', { usage: { outputTokens: 800 }, message: { content: [] } })
+  assert.equal(t(), '', 'a small following step clears the notice')
+  h.emit('turn/start', { turn: 2 })
+  h.emit('assistant/message', { usage: { outputTokens: 12000 }, message: { content: [] } })
+  assert.equal(t(), '', 'a non-review turn does not get the notice')
+})
+
+test('v7.49 single-review token budget warning fires at 75% and stays frozen until the gate', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:single-review-budget')
+  const t = () => c.text({ agent: { session: h.session } })
+  h.emit('assistant/message', { usage: { inputTokens: 1400000 }, message: { content: [] } })
+  assert.equal(t(), '', 'below 75% has no token warning')
+  h.emit('assistant/message', { usage: { inputTokens: 100000 }, message: { content: [] } })
+  const at = t()
+  assert.match(at, /Single-review token budget warning \(v7\.49\): team tokens are at ≥75% of the 2000000 limit/)
+  for (let i = 0; i < 3; i++) { h.emit('assistant/message', { usage: { inputTokens: 1000 }, message: { content: [] } }); assert.equal(t(), at, 'token warning text is frozen') }
+  h.emit('assistant/message', { usage: { inputTokens: 500000 }, message: { content: [] } })
+  assert.match(t(), /Single-review budget reached \(v7\.44\): team tokens limit 2000000 reached/)
+})
+
+test('v7.50 implement budget counts uncached tokens only (cacheRead ignored) and warns at 75%', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  h.emit('tool/ptc-dispatch', { name: 'skill', arguments: { name: 'code-implement' } })
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:implement-budget')
+  assert.ok(c, 'implement-budget context registered')
+  h.emit('assistant/message', { usage: { cacheReadTokens: 2000000 }, message: { content: [] } })
+  assert.equal(h.guard('read'), undefined, 'cacheRead alone must not trigger the implement gate')
+  assert.equal(c.text({ agent: { session: h.session } }), '')
+  h.emit('assistant/message', { usage: { inputTokens: 1200000 }, message: { content: [] } })
+  assert.match(c.text({ agent: { session: h.session } }), /Implement budget warning \(v7\.50\): uncached team tokens are at ≥75% of the 1500000 limit/)
+  assert.equal(h.guard('read'), undefined, 'warning only; gate is still CONTINUE')
+  h.emit('assistant/message', { usage: { inputTokens: 400000 }, message: { content: [] } })
+  assert.match(h.guard('read'), /implement budget STOP.*team tokens 1600000 >= 1500000/)
+  assert.match(c.text({ agent: { session: h.session } }), /Implement budget reached \(v7\.44\)/)
+})
+
+
+test('v7.51 work-state missing reminder fires two steps after a coding skill load and clears on a marker', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:work-state-missing')
+  assert.ok(c, 'work-state-missing context registered')
+  const t = () => c.text({ agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+  h.assistant(); h.assistant()
+  assert.equal(t(), '', 'non-coding turn never reminds')
+  h.loadReview()
+  assert.equal(t(), '', 'skill load alone is not a reminder')
+  h.assistant()
+  assert.equal(t(), '', 'one step after skill load is not enough')
+  h.assistant()
+  assert.match(t(), /No fenced work-state JSON block has been emitted/)
+  const at = t()
+  h.assistant()
+  assert.equal(t(), at, 'fixed text does not change with the step count')
+  h.emit('assistant/message', { message: { content: [{ type: 'text', text: '```work-state\nnot json\n```' }] } })
+  assert.equal(t(), at, 'an invalid marker does not clear the reminder')
+  h.emit('assistant/message', { message: { content: [{ type: 'text', text: '```work-state\n{"goal":"g","phase":"review"}\n```' }] } })
+  assert.equal(t(), '', 'a visible work-state marker clears the reminder')
+  h.emit('turn/start', { turn: 2 })
+  h.loadReview()
+  h.assistant(); h.assistant()
+  assert.match(t(), /No fenced work-state JSON block has been emitted/)
+  h.emit('assistant/message', { message: { content: [{ type: 'reasoning', text: '```work-state\n{"goal":"g","phase":"review"}\n```' }] } })
+  assert.equal(t(), '', 'a reasoning work-state marker clears the reminder')
+  h.emit('turn/start', { turn: 3 })
+  h.emit('tool/ptc-dispatch', { name: 'skill', arguments: { name: 'code-implement' } })
+  h.assistant(); h.assistant()
+  assert.match(t(), /No fenced work-state JSON block has been emitted/, 'implement turns get the reminder too')
+})
+
+test('v7.51 apply_patch mismatch reminder is one fixed request and clears on the next assistant message', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:patch-hunk-mismatch')
+  assert.ok(c, 'patch-hunk-mismatch context registered')
+  const t = () => c.text({ agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+  assert.equal(t(), '')
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'Error: Patch rejected before any change (1 problems):\n... FS_PATCH_MISMATCH ... hunk at patch line 3 (oldLines) does not match' }] } })
+  assert.match(t(), /whole file line/)
+  assert.match(t(), /single-line file use edit with a unique substring/)
+  const at = t()
+  h.emit('assistant/message', { message: { content: [] } })
+  assert.equal(t(), '', 'cleared after the next assistant message')
+  h.emit('tool/result', { content: [{ type: 'text', text: 'FS_PATCH_MISMATCH' }] })
+  assert.equal(t(), at, 'the data.content shape also arms the same fixed reminder')
+  h.emit('turn/start', { turn: 2 })
+  assert.equal(t(), '', 'turn start clears a leftover notice')
+})
+
+test('v7.52 cross-turn work-state reminder fires without skill reload and clears on a marker', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:work-state-missing')
+  const t = () => c.text({ agent: { session: h.session } })
+  // never loaded a coding skill: never reminds
+  h.emit('turn/start', { turn: 1 })
+  h.assistant(); h.assistant(); h.assistant()
+  assert.equal(t(), '')
+  // turn 1 with skill load keeps v7.51 behavior
+  h.loadReview()
+  h.assistant(); h.assistant()
+  assert.match(t(), /No fenced work-state JSON block has been emitted/)
+  h.emit('assistant/message', { message: { content: [{ type: 'text', text: '```work-state\n{"goal":"review Core","phase":"review"}\n```' }] } })
+  assert.equal(t(), '', 'marker clears turn-1 reminder')
+  // turn 3 (edit turn) with NO skill reload must still remind to update work-state
+  h.emit('turn/start', { turn: 2 })
+  h.assistant()
+  assert.equal(t(), '', 'only 1 assistant step into the turn: not yet')
+  h.assistant()
+  assert.match(t(), /Work-state was not updated in this turn/)
+  assert.match(t(), /stale read-only goal/)
+  h.emit('assistant/message', { message: { content: [{ type: 'reasoning', text: '```work-state\n{"goal":"clean legacy files","phase":"implement"}\n```' }] } })
+  assert.equal(t(), '', 'reasoning marker also clears cross-turn reminder')
+})
+
+test('v7.52 pre-edit snapshot guard blocks source edits and Remove-Item until a real snapshot runs', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  const call = (name, args) => h.rawGuard({ name, arguments: args, agent: { session: h.session } })
+  assert.match(call('edit', { file_path: 'motor_control/README.md', old_string: 'a', new_string: 'b' }), /Pre-edit snapshot required \(v7\.52\)/)
+  assert.match(call('pwsh', { command: "Remove-Item -LiteralPath 'C:\\ws\\motor_control\\Core\\Src\\main_v1.c' -Force" }), /Pre-edit snapshot required/)
+  assert.equal(call('write', { file_path: '.review-scratch/notes.md', content: 'x' }), undefined, 'review scratch does not need snapshot')
+  assert.equal(call('pwsh', { command: 'Remove-Item build\\*.o,build\\*.elf,build\\*.map -ErrorAction SilentlyContinue' }), undefined, 'cleaning build intermediates does not need snapshot')
+  assert.equal(h.guard('write'), undefined, 'bare name probe without arguments stays unaffected')
+  // real snapshot evidence unlocks edits
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: '& .\\motor_control\\backup.cmd snapshot pre-clean' }, isError: false })
+  assert.equal(call('edit', { file_path: 'motor_control/README.md', old_string: 'a', new_string: 'b' }), undefined, 'edit allowed after snapshot')
+  h.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'motor_control/README.md', old_string: 'a', new_string: 'b' }, isError: false })
+  assert.equal(call('pwsh', { command: "Remove-Item -LiteralPath 'C:\\ws\\motor_control\\Core\\Src\\main_v1.c' -Force" }), undefined, 'delete allowed after snapshot')
+  // editing happened in turn 1 -> new turn with edits needs a fresh snapshot
+  h.emit('turn/start', { turn: 2 })
+  assert.match(call('edit', { file_path: 'src/app.c', old_string: 'x', new_string: 'y' }), /Pre-edit snapshot required/)
+  // manual Copy-Item into backups/ also counts as snapshot evidence
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'Copy-Item src\\app.c backups\\pre-fix-app.c' }, isError: false })
+  assert.equal(call('edit', { file_path: 'src/app.c', old_string: 'x', new_string: 'y' }), undefined, 'manual Copy-Item snapshot unlocks')
+})
+
+test('v7.52 turn-stopping gate steers until diff review AND post-edit team-usage exist, capped at 2', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopEntry = (h.calls.on ?? []).find(e => e.event === 'agent/turn-stopping')
+  assert.ok(stopEntry, 'agent/turn-stopping listener registered')
+  const steered = []
+  const agent = { session: h.session, steer(m) { steered.push(m.content[0].text) } }
+  h.emit('turn/start', { turn: 1 })
+  stopEntry.listener({ agent, turn: 1 })
+  assert.equal(steered.length, 0, 'read-only turn never steered')
+  h.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/main.c' }, isError: false })
+  stopEntry.listener({ agent, turn: 1 })
+  assert.equal(steered.length, 1, 'missing fix-verify and post-edit team-usage steers')
+  assert.match(steered[0], /diff review/)
+  assert.match(steered[0], /team-usage/)
+  // diff review alone is not enough: team-usage after last edit still missing
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'Compare-Object (Get-Content a) (Get-Content b)' }, isError: false })
+  stopEntry.listener({ agent, turn: 1 })
+  assert.equal(steered.length, 2, 'still steers once more for missing team-usage')
+  // cap reached: does not steer a 3rd time even if still incomplete
+  stopEntry.listener({ agent, turn: 1 })
+  assert.equal(steered.length, 2, 'steer cap prevents infinite loops')
+
+  // clean closeout after both obligations done
+  const h2 = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stop2 = (h2.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const s2 = []
+  const agent2 = { session: h2.session, steer(m) { s2.push(m) } }
+  h2.emit('turn/start', { turn: 1 })
+  h2.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/a.c' }, isError: false })
+  h2.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'git diff --no-index old new' }, isError: false })
+  h2.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/team-usage.js --workspace . --recent 360' }, isError: false })
+  stop2({ agent: agent2, turn: 1 })
+  assert.equal(s2.length, 0, 'diff review + post-edit team-usage let the turn finish')
+})
+
+test('v7.52 repeat skill loads are blocked except one reload after prune; paging uses read offset', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  h.emit('turn/start', { turn: 1 })
+  const gSkill = name => h.rawGuard({ name: 'skill', arguments: { name }, agent: { session: h.session } })
+  const dispatchSkill = (name, isError = false) => h.emit('tool/ptc-dispatch', { name: 'skill', arguments: { name }, isError })
+  assert.equal(gSkill('code-review'), undefined, 'first load allowed')
+  dispatchSkill('code-review')
+  assert.match(gSkill('code-review'), /already loaded/)
+  assert.match(gSkill('code-review'), /offset\/limit/)
+  // prune allows exactly one reload
+  h.emit('compaction/prune', { shadowedTokenCount: 12000 })
+  assert.equal(gSkill('code-review'), undefined, 'one reload after prune allowed')
+  dispatchSkill('code-review')
+  assert.match(gSkill('code-review'), /already loaded/, 'second reload blocked once prune allowance consumed')
+  assert.equal(gSkill('code-implement'), undefined, 'other skill not loaded yet')
+  assert.equal(gSkill('code-implement'), undefined, 'code-implement first load in turn allowed')
+  dispatchSkill('code-implement')
+  assert.match(gSkill('code-implement'), /already loaded.*in this turn/, 'same-turn repeat code-implement blocked')
+  h.emit('turn/start', { turn: 2 })
+  assert.equal(gSkill('code-implement'), undefined, 'code-implement allowed again in a later turn without duplicate guard lock')
+})
+
+test('v7.52 build exit check flags Build OK with non-zero exit and team-usage stale tracks post-usage tools', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const cBuild = (h.calls.contexts ?? []).find(x => x.name === 'coding:build-exit-check').text({ agent: { session: h.session } })
+  const buildText = () => (h.calls.contexts ?? []).find(x => x.name === 'coding:build-exit-check').text({ agent: { session: h.session } })
+  const cStale = (h.calls.contexts ?? []).find(x => x.name === 'coding:team-usage-stale').text({ agent: { session: h.session } })
+  const staleText = () => (h.calls.contexts ?? []).find(x => x.name === 'coding:team-usage-stale').text({ agent: { session: h.session } })
+  assert.ok(cBuild !== undefined && cStale !== undefined)
+  h.emit('turn/start', { turn: 1 })
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'cd motor_control; .\\build.cmd 2>&1 | Select-Object -Last 12' }, isError: false })
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'Build OK:\n...\n[exit 1]' }] } })
+  assert.match(buildText(), /non-zero exit code/)
+  // another build with exit 0 clears it
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: '.\\build.ps1 -Clean' }, isError: false })
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'Build OK:\n[exit 0]' }] } })
+  assert.equal(buildText(), '', 'exit 0 clears the build warning')
+  // unrelated failed command must not set build warning
+  h.emit('job/settled', { label: 'Get-ChildItem nonexistent', detail: 'exit code: 1' })
+  assert.equal(buildText(), '', 'non-build failed job does not trigger build exit context')
+  // team-usage stale: pure text Q&A after usage is fine, running tools after it makes it stale
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/team-usage.js --workspace . --recent 360' }, isError: false })
+  assert.equal(staleText(), '')
+  h.emit('assistant/message', { message: { content: [{ type: 'text', text: 'overall the code is fine' }] } })
+  assert.equal(staleText(), '', 'pure Q&A text without tools does not stale team-usage')
+  h.emit('tool/ptc-dispatch', { name: 'read', arguments: { file_path: 'src/a.c' }, isError: false })
+  assert.match(staleText(), /no longer covers the full session/)
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/team-usage.js --workspace . --recent 360' }, isError: false })
+  assert.equal(staleText(), '', 're-running team-usage clears stale notice')
+})
+
+
+test('v7.53 narrow event sources: run_code JS strings and denied calls never count as edit/snapshot/diff; DEL labels are harmless', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopL = (h.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const steered = []
+  const agent = { session: h.session, steer(m) { steered.push(m) } }
+  const g = (name, args) => h.rawGuard({ name, arguments: args, agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+
+  // Outer run_code text containing Remove-Item / snapshot / Compare-Object must NOT set edited/snapshotReady/fixVerify
+  const js = 'await tools.pwsh({ command: "Remove-Item src/a.c; .\\backup.cmd snapshot x; Compare-Object a b" })'
+  h.emit('assistant/message', { message: { content: [{ type: 'tool-call', name: 'run_code', arguments: JSON.stringify({ code: js }) }] } })
+  h.emit('tool/call', { name: 'run_code', arguments: JSON.stringify({ code: js }) })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 0, 'run_code source text never counts as an executed source edit')
+  assert.match(g('edit', { file_path: 'src/b.c' }), /Pre-edit snapshot required/, 'run_code text mentioning backup.cmd did not unlock snapshot')
+
+  // Denied edit dispatch (isError: true) never counts as an edit
+  h.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/a.c' }, isError: true })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 0, 'guard-denied edit is not an executed edit')
+
+  // Shell label 'DEL ' + $var is not a mutation; snapshot guard must not block it
+  assert.equal(g('pwsh', { command: "$changed=1; foreach($f in @(1)){ 'DEL '+$f; $changed++ }" }), undefined, 'DEL label in command is not a shell deletion')
+  // check-ledger / verify-quotes are review gates, NOT diff review
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'Copy-Item src\\a.c backups\\pre-a.c' }, isError: false })
+  h.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/a.c' }, isError: false })
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/skills/code-review/check-ledger.mjs .review-scratch/ledger.json' }, isError: false })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 1, 'after real edit, check-ledger alone cannot satisfy fix-verify')
+  assert.match(steered[0].content[0].text, /diff review/)
+})
+
+test('v7.53 build exit strictness: label containing build path word never arms; build result consumed once', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const buildText = () => (h.calls.contexts ?? []).find(x => x.name === 'coding:build-exit-check').text({ agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+  // exact regression from seq63/64 of cb8bdc8c: directory search excluding build\ exited 1
+  h.emit('job/settled', { label: "Get-ChildItem -Path . -Directory -Recurse -Filter Core | Where-Object { $_.FullName -notmatch 'backup|build\\|extracted|tmp' } | Select-Object -ExpandProperty FullName", detail: 'exit code: 1' })
+  assert.equal(buildText(), '', 'search job label mentioning build\\ does not arm build-exit')
+  // a later read result quoting exit code 1 does not arm it either
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'previous run exited with exit code: 1' }] } })
+  assert.equal(buildText(), '', 'non-build tool result text cannot arm build-exit')
+  // real build failing
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'cd motor_control; .\\build.cmd' }, isError: false })
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'Build OK:\n[exit 1]' }] } })
+  assert.match(buildText(), /non-zero exit code/)
+  // real build succeeding clears it, and a later unrelated [exit 1] result cannot re-arm from stale buildCmdSeq
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: '.\\build.ps1 -Clean' }, isError: false })
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'Build OK\n[exit 0]' }] } })
+  assert.equal(buildText(), '')
+  h.emit('tool/result', { message: { content: [{ type: 'text', text: 'some other command [exit 1]' }] } })
+  assert.equal(buildText(), '', 'buildCmdSeq was consumed and cleared')
+})
+
+test('v7.53 turn-stopping budget coordination, non-user notice source, and .review-skill.md scratch exemption', () => {
+  // 1) non-user source + summary on real edit closeout
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopL = (h.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const steered = []
+  const agent = { session: h.session, steer(m) { steered.push(m) } }
+  h.emit('turn/start', { turn: 1 })
+  h.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/main.c' }, isError: false })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 1)
+  assert.equal(steered[0].source.kind, 'coding-focus', 'steer uses custom source.kind so title ignores it')
+  assert.notEqual(steered[0].source.kind, 'user')
+  assert.equal(steered[0].source.form, 'notice')
+  assert.equal(typeof steered[0].source.summary, 'string')
+  assert.ok(steered[0].content[0].text.length > 0)
+
+  // 2) review wrap-up / STOP suppresses turn-stopping steer (budget owns closeout)
+  const hr = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopR = (hr.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const sr = []
+  hr.emit('turn/start', { turn: 1 })
+  hr.loadReview()
+  hr.emit('tool/ptc-dispatch', { name: 'edit', arguments: { file_path: 'src/main.c' }, isError: false })
+  for (let i = 0; i < 25; i++) hr.assistant()
+  stopR({ agent: { session: hr.session, steer(m) { sr.push(m) } }, turn: 1 })
+  assert.equal(sr.length, 0, 'at review budget STOP/wrap-up turn-stopping must not fight the budget gate with steers')
+
+  // 3) root .review-* temp files are scratch-exempt in guard and in edit tracking
+  const ht = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopT = (ht.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const st = []
+  const agentT = { session: ht.session, steer(m) { st.push(m) } }
+  ht.emit('turn/start', { turn: 1 })
+  assert.equal(ht.rawGuard({ name: 'pwsh', arguments: { command: 'Remove-Item -Force .review-skill.md -ErrorAction SilentlyContinue' }, agent: { session: ht.session } }), undefined, 'deleting .review-skill.md temp copy does not need snapshot')
+  ht.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'Remove-Item -Force .review-skill.md -ErrorAction SilentlyContinue' }, isError: false })
+  stopT({ agent: agentT, turn: 1 })
+  assert.equal(st.length, 0, 'cleaning .review-skill.md is not a source edit for fix-verify')
+})
+
+test('v7.53 Copy-Item overwrite requires snapshot; variable-path Copy-Item into backups counts as snapshot', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const call = (name, args) => h.rawGuard({ name, arguments: args, agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 })
+  assert.match(call('pwsh', { command: 'Copy-Item src\\main.c D:\\ST32_MX\\000\\Core\\Src\\main.c -Force' }), /Pre-edit snapshot required/, 'Copy-Item overwriting IDE file is a mutation needing snapshot')
+  // variable-path backup copy like seq714 ($bk='...backups\...'; Copy-Item ... (Join-Path $bk ...)) unlocks snapshot
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: "$bk='motor_control\\backups\\20261223-pre-ide'; New-Item -ItemType Directory -Force $bk | Out-Null; Copy-Item src\\main.c (Join-Path $bk 'main.c') -Force" }, isError: false })
+  assert.equal(call('pwsh', { command: 'Copy-Item src\\main.c D:\\ST32_MX\\000\\Core\\Src\\main.c -Force' }), undefined, 'Copy-Item overwrite allowed after variable-path backup')
+  assert.equal(call('edit', { file_path: 'src/main.c' }), undefined)
+})
+
+
+test('v7.54 ledger gates bind to this review\'s ledger path and reject --help, old ledgers and mismatched quote paths', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c = (h.calls.contexts ?? []).find(x => x.name === 'coding:review-gates-required')
+  const t = () => c.text({ agent: { session: h.session } })
+  const runPwsh = (cmd, out) => {
+    h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: cmd }, isError: false })
+    h.emit('tool/result', { message: { content: [{ type: 'text', text: out }] } })
+  }
+  h.emit('turn/start', { turn: 1 }); h.loadReview(); h.assistant()
+  h.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/skills/code-review/triage.mjs motor_control/Core/Src motor_control/Core/Inc --ledger .review-scratch/my-ledger.json' }, isError: false })
+  h.emit('turn/end', { turn: 1 })
+  assert.match(t(), /check-ledger.mjs/)
+  assert.match(t(), /never an older pre-existing/)
+  // --help must not arm check-ledger or verify-quotes
+  runPwsh('node coding-token/skills/code-review/check-ledger.mjs --help', 'usage: node check-ledger.mjs <ledger.json>')
+  runPwsh('node coding-token/skills/code-review/verify-quotes.mjs --help', 'summary: 0 pass, 0 fail, 0 total')
+  assert.match(t(), /check-ledger.mjs/, '--help must not satisfy ledger gate')
+  assert.match(t(), /verify-quotes.mjs/, '--help must not satisfy quote gate')
+  // a pre-existing old ledger file never written in this session must not pass even with ledger: OK
+  runPwsh('node coding-token/skills/code-review/check-ledger.mjs .review-scratch/core-20261223-1545/ledger.json', 'ledger: OK (findings 0, triage 84, guards 11)')
+  assert.match(t(), /check-ledger.mjs/, 'old session ledger from another directory is rejected')
+  // real this-session ledger path works
+  runPwsh('node coding-token/skills/code-review/check-ledger.mjs .review-scratch/my-ledger.json', 'ledger: OK (findings 1, triage 90, guards 5)')
+  assert.ok(!t().includes('check-ledger.mjs (must print'))
+  // verify-quotes on a DIFFERENT path must not pass
+  runPwsh('node coding-token/skills/code-review/verify-quotes.mjs .review-scratch/other.json', 'summary: 1 pass, 0 fail, 1 total')
+  assert.match(t(), /verify-quotes.mjs/, 'quotes run on a different file do not count')
+  runPwsh('node coding-token/skills/code-review/verify-quotes.mjs .review-scratch/my-ledger.json', 'summary: 1 pass, 0 fail, 1 total')
+  assert.equal(t(), '', 'same-path ledger OK + quotes 0 fail clears the mechanical gates')
+
+  // write tool to a custom ledger json also registers ownership
+  const h2 = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const c2 = (h2.calls.contexts ?? []).find(x => x.name === 'coding:review-gates-required')
+  h2.emit('turn/start', { turn: 1 }); h2.loadReview(); h2.assistant()
+  h2.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/skills/code-review/triage.mjs src --ledger .review-scratch/sub/custom-ledger.json' }, isError: false })
+  h2.emit('tool/ptc-dispatch', { name: 'write', arguments: { file_path: '.review-scratch/sub/custom-ledger.json', content: '{}' }, isError: false })
+  h2.emit('turn/end', { turn: 1 })
+  h2.emit('tool/ptc-dispatch', { name: 'pwsh', arguments: { command: 'node coding-token/skills/code-review/check-ledger.mjs .review-scratch/sub/custom-ledger.json' }, isError: false })
+  h2.emit('tool/result', { message: { content: [{ type: 'text', text: 'ledger: OK (findings 0, triage 10, guards 2)' }] } })
+  assert.ok(!c2.text({ agent: { session: h2.session } }).includes('check-ledger.mjs (must print'))
+})
+
+test('v7.54 wrap-up reference .md reads are allowed (capped at 4) inside window but not past hard wrap-up exhaustion', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const gRead = (p) => h.rawGuard({ name: 'read', arguments: { file_path: p }, agent: { session: h.session } })
+  h.emit('turn/start', { turn: 1 }); h.loadReview()
+  for (let i = 0; i < 25; i++) h.assistant()
+  assert.match(gRead('motor_control/Core/Src/main.c'), /budget STOP/, 'source read still blocked at wrap-up')
+  for (let i = 0; i < 4; i++) assert.equal(gRead('coding-token/skills/code-review/references/' + (i % 2 ? 'report.md' : 'ledger.md')), undefined, 'reference read ' + (i+1) + ' allowed in wrap-up window')
+  assert.match(gRead('coding-token/skills/code-review/references/evidence.md'), /budget STOP/, '5th reference read after cap is blocked')
+
+  const h2 = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const g2 = (p) => h2.rawGuard({ name: 'read', arguments: { file_path: p }, agent: { session: h2.session } })
+  h2.emit('turn/start', { turn: 1 }); h2.loadReview()
+  for (let i = 0; i < 29; i++) h2.assistant()
+  assert.match(g2('coding-token/skills/code-review/references/ledger.md'), /wrap-up allowance exhausted/, 'hard wrap-up exhaustion still blocks everything')
+})
+
+test('v7.54 prune reload allowance is granted at most once per session even across multiple prunes', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const gSkill = () => h.rawGuard({ name: 'skill', arguments: { name: 'code-review' }, agent: { session: h.session } })
+  const dispatch = () => h.emit('tool/ptc-dispatch', { name: 'skill', arguments: { name: 'code-review' }, isError: false })
+  h.emit('turn/start', { turn: 1 })
+  assert.equal(gSkill(), undefined); dispatch()
+  h.emit('compaction/prune', { shadowedTokenCount: 10000 })
+  assert.equal(gSkill(), undefined, 'first post-prune reload allowed')
+  dispatch()
+  // second prune must NOT grant a second reload
+  h.emit('compaction/prune', { shadowedTokenCount: 9000 })
+  assert.match(gSkill(), /already loaded/, 'second prune reload is blocked session-wide')
+  assert.equal(gSkill(), gSkill(), 'denial text is fixed')
+})
+
+
+test('v7.55 progress and work-state reminders demand the same message that also calls tools', () => {
+  const src = readFileSync(join(root, 'focus.js'), 'utf8')
+  assert.match(src, /SAME assistant message that also calls the tools/)
+  assert.match(src, /never end the turn with progress text alone/)
+  assert.match(src, /never end the turn with a work-state block or progress text/)
+  const h = progressHarness()
+  for (let i = 0; i < DEFAULT_PROGRESS_QUIET_STEPS; i++) h.toolStep()
+  const msg = h.text()
+  assert.match(msg, /started this turn with 5 tool steps and no visible text/)
+  assert.match(msg, /SAME assistant message that also calls the tools/)
+  assert.match(msg, /Honor an explicit request for silence/)
+})
+
+test('v7.55 turn-stopping pulls an unfinished review back instead of letting prose end the turn', () => {
+  const h = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stopL = (h.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const steered = []
+  const agent = { session: h.session, steer(m) { steered.push(m) } }
+  h.emit('turn/start', { turn: 1 })
+  h.loadReview()
+  // review so far: only a progress sentence plus a work-state block with open todos,
+  // and the assistant message carried NO tool call (the 9e4a271a failure shape).
+  h.emit('assistant/message', { message: { content: [
+    { type: 'text', text: '已定位工程，接下来逐个读源文件。\n\n```work-state\n{"goal":"review","phase":"review","todos":[{"text":"读完源文件","done":false}]}\n```' },
+  ] } })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 1, 'unfinished review is pulled back')
+  assert.match(steered[0].content[0].text, /review is not finished/)
+  assert.match(steered[0].content[0].text, /Do not end the turn with progress text alone/)
+  assert.equal(steered[0].source.kind, 'coding-focus')
+  assert.equal(steered[0].source.form, 'notice')
+  // steer budget is shared: 2 per turn, no third
+  stopL({ agent, turn: 1 })
+  stopL({ agent, turn: 1 })
+  assert.equal(steered.length, 2, 'steer cap of 2 per turn')
+
+  // a review that DID deliver a report is not pulled back
+  const h2 = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stop2 = (h2.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const s2 = []
+  h2.emit('turn/start', { turn: 1 })
+  h2.loadReview()
+  h2.emit('assistant/message', { message: { content: [{ type: 'text', text: '**结果卡**\n| 项 | 值 |\n|---|---|\n| 判定 | 无编号缺陷 |' }] } })
+  stop2({ agent: { session: h2.session, steer(m) { s2.push(m) } }, turn: 1 })
+  assert.equal(s2.length, 0, 'a delivered report ends the turn normally')
+
+  // hard budget wrap-up exhaustion must not steer
+  const h3 = budgetHarness(() => ({ team: { totalTokens: 0 } }))
+  const stop3 = (h3.calls.on ?? []).find(e => e.event === 'agent/turn-stopping').listener
+  const s3 = []
+  h3.emit('turn/start', { turn: 1 })
+  h3.loadReview()
+  for (let i = 0; i < 29; i++) h3.assistant()
+  h3.emit('assistant/message', { message: { content: [{ type: 'text', text: '```work-state\n{"goal":"g","phase":"review","todos":[{"text":"t","done":false}]}\n```' }] } })
+  stop3({ agent: { session: h3.session, steer(m) { s3.push(m) } }, turn: 1 })
+  assert.equal(s3.length, 0, 'budget STOP owns the closeout; no extra steer')
 })

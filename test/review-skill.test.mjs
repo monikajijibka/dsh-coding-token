@@ -47,7 +47,7 @@ test('code-review skill exists with valid frontmatter and the evidence workflow'
   let s = readFileSync(skillPath, 'utf8')
   const coreText = s
   // v7.25/v7.26: SKILL.md is the lean core; long checklists/templates/divide rules live in references/.
-  assert.ok(coreText.length <= 26000, `SKILL.md core must stay lean (got ${coreText.length} chars; v7.24 was ~45.6k, v7.25 ~32.3k)`)
+  assert.ok(coreText.length <= 28000, `SKILL.md core must stay lean (got ${coreText.length} chars; v7.24 was ~45.6k, v7.25 ~32.3k; v7.45 raised 26k->27k; v7.47 raised to 28k for reasoning/output hygiene)`)
   if (existsSync(refDir)) for (const fn of readdirSync(refDir).sort()) if (fn.endsWith('.md')) s += '\n' + readFileSync(join(refDir, fn), 'utf8')
   assert.ok(s.startsWith('---'), 'frontmatter opens with ---')
   const fm = s.slice(0, s.indexOf('---', 3))
@@ -304,7 +304,7 @@ test('code-review skill exists with valid frontmatter and the evidence workflow'
   assert.ok(s.includes('references/work-state.md') && s.includes('references/handoff.md'), 'work-state/handoff pointers required')
   assert.ok(s.includes('survives compaction'), 'work-state compaction durability stated')
   // v7.26: actual reasoning tier/provider-model, generalized P0/P1 escalation anchors, corrected P3->P2 upgrade evidence, further lean core
-  assert.ok(coreText.length <= 26000, 'v7.26 core must be <=26k chars after divide.md split')
+  assert.ok(coreText.length <= 28000, 'v7.47 core must be <=28k chars (v7.45 raised from 26k; v7.47 to 28k for reasoning/output hygiene)')
   assert.ok(coreText.includes('never write `default` as a placeholder'), 'reasoning placeholder forbidden in core')
   assert.ok(coreText.includes('must be `provider/model`'), 'provider/model format required in core')
   assert.ok(s.includes('assigning P0 or P1 for ANY reachability requires non-empty `escalation_evidence`'), 'general P0/P1 escalation rule required')
@@ -447,7 +447,8 @@ test('v7.30 catalog-visible stm32-workflow rule, stage budget gate and edit-roun
   const meta = parseSkillFrontmatter(coreText)
   for (const phrase of [
     'do NOT load stm32-workflow', 'keep stm32-workflow for build/flash', 'load this skill alone first',
-    'If a loaded skill/reference was pruned,', 'do not reload it: use the compact checklist you already wrote',
+    'If a loaded skill/reference was pruned,', 'do not reload it when the checklist exists: use it', 'if you have NOT written one yet, reload the skill ONCE',
+    'Write the compact checklist right after loading, before reading files',
     'No stm32-workflow for read-only reviews:', 'do NOT load it here', 'keep `stm32-workflow` for build/flash tasks',
     'mandatory post-wave `--gate`', 'After a later edit turn, this snapshot is stale:',
     'rerun fix-verify on changed hunks and re-collect team-usage last',
@@ -487,7 +488,7 @@ test('v7.33 code-implement skill exists with valid frontmatter and the implement
 test('v7.35: inline work-state marker, single-route team accounting, fix-verify and pre-edit snapshot rules', () => {
   const core = readFileSync(join(root, 'skills', 'code-review', 'SKILL.md'), 'utf8')
   for (const phrase of [
-    'in assistant text emit a fenced ```work-state``` JSON block:', '"goal":"..."', '"phase":"review"',
+    'you MUST emit a fenced ```work-state``` JSON block in assistant text', '"goal":"..."', '"phase":"review"',
     'It survives compaction and renders automatically',
     'mandatory for divide and single', 'For route `single` (no subagents) still collect the final team-usage',
   ]) assert.ok(core.includes(phrase), 'v7.35 SKILL missing: ' + phrase)
@@ -499,4 +500,97 @@ test('v7.35: inline work-state marker, single-route team accounting, fix-verify 
   ]) assert.ok(impl.includes(phrase), 'v7.35 code-implement missing: ' + phrase)
   const report = readFileSync(join(root, 'skills', 'code-review', 'references', 'report.md'), 'utf8')
   assert.ok(report.includes('mandatory for divide and single'), 'report team-token line covers single')
+})
+
+test('v7.45 code-review skill requires work-state and explains triage section F (build coverage)', () => {
+  const s = readFileSync(skillPath, 'utf8')
+  for (const phrase of [
+    'F (build coverage against a nearby Makefile C_SOURCES)',
+    'build-coverage candidates',
+    'NOT compiled is a P2',
+    'mandatory from v7.45',
+    'codingWorkState.updates` must be > 0',
+  ]) assert.ok(s.includes(phrase), 'code-review SKILL.md missing: ' + phrase)
+})
+
+test('v7.47 reasoning/output hygiene: no report drafting in reasoning, no whole-dump inspect', () => {
+  const s = readFileSync(skillPath, 'utf8')
+  for (const phrase of [
+    'Reasoning/output hygiene (v7.47)',
+    'never draft the final report inside reasoning',
+    'do not `inspect()` a whole skill text or a whole file/long `glob` list',
+    'print only the slice you need',
+  ]) assert.ok(s.includes(phrase), 'v7.47 SKILL missing: ' + phrase)
+  const preset = JSON.parse(readFileSync(join(root, 'presets', 'coding-static.json'), 'utf8'))
+  const persona = preset.plugins.find(r => r.id === 'persona').config.prefix
+  assert.ok(persona.includes('Never draft the final report inside reasoning'), 'persona missing v7.47 reasoning rule')
+  assert.ok(persona.includes('reasoning is re-billed as uncached input next step'), 'persona missing v7.47 billing rationale')
+})
+
+test('v7.48 report template starts with a Deep-PTC-style result card', () => {
+  const report = readFileSync(join(root, 'skills', 'code-review', 'references', 'report.md'), 'utf8')
+  for (const phrase of [
+    '## Result card (v7.48, mandatory — FIRST, before section 1)',
+    '**结果卡**',
+    '| 判定 |', '| 范围 |', '| 门禁 |', '| 未验证 |',
+    'It gives the verdict at a glance and does NOT replace the required parts below',
+    '主要发现',
+  ]) assert.ok(report.includes(phrase), 'v7.48 report.md missing: ' + phrase)
+  const iCard = report.indexOf('## Result card (v7.48')
+  const iFinal = report.indexOf('## Final report')
+  assert.ok(iCard > 0 && iCard < iFinal, 'result card must precede the required report sections')
+})
+
+test('v7.49 code-review SKILL carries the duplicate-read, child_process, team-usage JSON and glob rules', () => {
+  const core = readFileSync(join(root, 'skills', 'code-review', 'SKILL.md'), 'utf8')
+  for (const phrase of ['Read once (v7.49)', 'do not re-read lines you already read', 'hits EPERM: use `tools.pwsh`', 'parse the whole output', 'Glob only paths you have seen']) {
+    assert.ok(core.includes(phrase), 'v7.49 SKILL missing: ' + phrase)
+  }
+})
+
+test('v7.49 code-implement SKILL tells apply_patch to use exact lines read', () => {
+  const impl = readFileSync(join(root, 'skills', 'code-implement', 'SKILL.md'), 'utf8')
+  assert.ok(impl.includes('apply_patch` hunks from the exact lines you just read'))
+  assert.ok(impl.includes('never retry the same hunk blind'))
+})
+
+
+test('v7.51 code-implement SKILL: hunk lines are whole lines; single-line files use edit', () => {
+  const impl = readFileSync(join(root, 'skills', 'code-implement', 'SKILL.md'), 'utf8')
+  assert.ok(impl.includes('every hunk -/+ line must equal one whole file line'))
+  assert.ok(impl.includes('single-line file'))
+  assert.ok(impl.includes('use `edit` with a unique substring'))
+  assert.ok(impl.includes('include the whole line'))
+})
+
+
+test('v7.52 SKILL: no skill paging via repeat loads, snapshot gate and real build exit code', () => {
+  const rev = readFileSync(join(root, 'skills', 'code-review', 'SKILL.md'), 'utf8')
+  const impl = readFileSync(join(root, 'skills', 'code-implement', 'SKILL.md'), 'utf8')
+  assert.ok(rev.includes('use `read` offset/limit on SKILL.md'))
+  assert.ok(impl.includes('Check `$LASTEXITCODE`'))
+  assert.ok(impl.includes('host guard (v7.52) BLOCKS source edits'))
+  assert.ok(impl.includes('turn-stopping gate (v7.52)'))
+})
+
+
+test('v7.53 code-implement SKILL requires confirming the real build/IDE source tree and tool-read numbers', () => {
+  const impl = readFileSync(join(root, 'skills', 'code-implement', 'SKILL.md'), 'utf8')
+  assert.ok(impl.includes('STM32CubeIDE project'))
+  assert.ok(impl.includes('D:\\ST32_MX\\000') || impl.includes('ST32_MX'))
+  assert.ok(impl.includes('must come from a tool read taken AFTER the final edit'))
+})
+
+
+test('v7.54 SKILL and references bind gates to current ledger, macro context rule and result-card consistency', () => {
+  const sk = readFileSync(join(root, 'skills', 'code-review', 'SKILL.md'), 'utf8')
+  const ld = readFileSync(join(root, 'skills', 'code-review', 'references', 'ledger.md'), 'utf8')
+  const rp = readFileSync(join(root, 'skills', 'code-review', 'references', 'report.md'), 'utf8')
+  const ev = readFileSync(join(root, 'skills', 'code-review', 'references', 'evidence.md'), 'utf8')
+  assert.ok(sk.length <= 28000)
+  assert.ok(ld.includes('--expect-triage <M>'))
+  assert.ok(ld.includes('Never run gates on a pre-existing found'))
+  assert.ok(rp.includes('Never drop the result card'))
+  assert.ok(ev.includes('Macro / #define context rule (v7.54'))
+  assert.ok(ev.includes('USE_STM3210C_EVAL'))
 })
