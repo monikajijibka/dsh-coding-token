@@ -87,8 +87,8 @@ test('view hints flag low cache hit, tool errors and heavy tool fan-out', async 
 test('apply registers /tokens command and its handler summarizes a session', async () => {
   const { ctx, registered } = fakeCtx()
   await apply(ctx)
-  assert.equal(registered.commands.length, 1)
-  const cmd = registered.commands[0]
+  assert.equal(registered.commands.length, 2)
+  const cmd = registered.commands.find(c => c.name === 'tokens')
   assert.equal(cmd.name, 'tokens')
   const session = { id: 's1' }
   const res = cmd.handler({ agent: { session }, rawInput: '' })

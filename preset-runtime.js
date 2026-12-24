@@ -21,6 +21,22 @@ export function loadStaticCodingPreset(url = STATIC_PRESET_URL) {
   return preset
 }
 
+/** Default loop-check setting declared by a preset's coding-focus row. */
+export function loopCheckDefaultOfPreset(preset) {
+  const visit = rows => {
+    for (const row of rows ?? []) {
+      if (row === null || typeof row !== 'object') continue
+      if (row.id === 'coding-focus' || row.name === 'dsh-coding-token/focus') return row.config?.loopCheck === true
+      if (row.group && Array.isArray(row.config)) {
+        const nested = visit(row.config)
+        if (nested !== undefined) return nested
+      }
+    }
+    return undefined
+  }
+  return visit(preset?.plugins) === true
+}
+
 const FRESH_MARK = Symbol.for('dsh-coding-token.freshness')
 
 /** Run check() before resolving the Coding preset; never block longer than timeoutMs and ignore check failures. */

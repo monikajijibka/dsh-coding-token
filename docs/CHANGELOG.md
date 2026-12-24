@@ -1,5 +1,15 @@
 # 开发与验证记录（CHANGELOG）
 
+## 2026-12-24 v0.3.0（循环检测 loop-check）
+
+- 新增 `loop-check.js`：确定性的循环检测状态机（相同调用重复 / 同文件行区间重叠重读 / 相同错误签名重复 / A-B-A 交替），窗口内有编辑即不触发，命中时向会话上下文注入一行固定事实提示；不打断、不评分、不引入任何模型或权重文件。
+- 新增 `loop-check-state.js`：进程内 per-session 显式覆盖表（未操作时跟随预设默认；`/loop-check off` / 面板开关写入显式关闭，`on` 写入显式开启；不写入预设、配置或会话日志）。
+- `index.js` 新增 `/loop-check` 命令（`status|on|off|toggle`）；`client.js` 在 Token usage 面板底部新增「循环提醒 loop-check」开关按钮（仅 Coding 预设会话显示，深浅主题均可读）。
+- **默认开启**：`presets/coding-static.json` 的 `coding-focus` 行显式 `loopCheck: true`，动态派生预设同样带出；每个会话仍可单独关闭/再开启，显式覆盖优先于预设默认。
+- 包版本从 `0.2.0` 升到 `0.3.0`；发布说明见 `docs/RELEASE_NOTES_v0.3.0.md`。
+- 实测：受控集 23,660 窗口 0 误报；真实 303 会话仅 27% 会触发、均值 0.48 次/会话；触发点后 86% 的情况下模型确实没有继续改代码。
+
+
 > 本文件保留 `dsh-coding-token` 自 v2 起的开发日志、版本改动与验证记录，供维护与评测参考；面向使用者的说明见 [README](../README.md)。
 
 ## 2026-12-16 优化（v2）

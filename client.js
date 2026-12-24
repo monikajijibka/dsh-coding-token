@@ -28,6 +28,12 @@ window.__ModuleLoader__.load({
       'hint.title': '优化提示',
       'tools.title': '按工具',
       'empty.usage': '此模型未返回 token 计数',
+      'loop.title': '循环提醒 loop-check',
+      'loop.on': '已开启',
+      'loop.off': '已关闭',
+      'loop.turnOn': '开启',
+      'loop.turnOff': '关闭',
+      'loop.hint': '检测到完全相同的工具调用重复时，注入一行固定事实提示（不打断、不改默认配置）',
     };
     const en = {
       'section.title': 'Token usage',
@@ -47,6 +53,12 @@ window.__ModuleLoader__.load({
       'hint.title': 'Optimization hints',
       'tools.title': 'By tool',
       'empty.usage': 'This model reported no token counts',
+      'loop.title': 'Loop reminder (loop-check)',
+      'loop.on': 'On',
+      'loop.off': 'Off',
+      'loop.turnOn': 'Turn on',
+      'loop.turnOff': 'Turn off',
+      'loop.hint': 'Injects one fixed factual line when identical tool calls repeat (never interrupts, never changes defaults)',
     };
 
     function compact(n) {
@@ -83,9 +95,10 @@ window.__ModuleLoader__.load({
     function TokenSection(props) {
       const t = props.t;
       const view = props.useProjection('codingTokens');
-      if (!view || (view.usageCalls === 0 && view.toolCalls === 0 && view.turns === 0)) return null;
+      const hasUsage = Boolean(view) && (view.usageCalls > 0 || view.toolCalls > 0 || view.turns > 0);
 
       const rows = [];
+      if (hasUsage) {
       if (view.usageCalls > 0) {
         rows.push(h(Row, { key: 'total', label: t('usage.total'), value: compact(view.totalTokens) }));
         rows.push(h(Row, { key: 'hit', label: t('usage.cacheHit'), value: pct(view.cacheHitRate) }));
@@ -113,24 +126,33 @@ window.__ModuleLoader__.load({
         rows.push(h(Row, { key: 'pruned', label: t('usage.pruned'), value: String(view.prunedResults) }));
       }
 
+      }
       const children = [
         h('div', { key: 'rows', style: { display: 'flex', flexDirection: 'column', gap: '2px' } }, rows),
       ];
 
-      if (Array.isArray(view.tools) && view.tools.length > 0) {
+      if (hasUsage && Array.isArray(view.tools) && view.tools.length > 0) {
         children.push(h('div', { key: 'tools-title', style: { marginTop: '8px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary, #666)' } }, t('tools.title')));
         children.push(h('div', { key: 'tools-list', style: { display: 'flex', flexWrap: 'wrap', gap: '4px 10px', marginTop: '2px' } },
           view.tools.slice(0, 8).map(tool => h('span', { key: tool.name, style: { color: 'var(--dsw-alias-label-secondary, #666)', fontVariantNumeric: 'tabular-nums' } },
             tool.name + ' ×' + tool.calls + (tool.errors > 0 ? ' (' + tool.errors + ' err)' : '')))));
       }
 
-      if (Array.isArray(view.hints) && view.hints.length > 0) {
+      if (hasUsage && Array.isArray(view.hints) && view.hints.length > 0) {
         children.push(h('div', { key: 'hints-title', style: { marginTop: '8px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary, #666)' } }, t('hint.title')));
         children.push(h('ul', { key: 'hints', style: { margin: '4px 0 0', paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' } },
           view.hints.map((hint, i) => h('li', { key: i, style: { color: 'var(--dsw-alias-label-secondary, #666)' } }, hint))));
       }
 
+      let preset
+      try { preset = typeof props.useProjection === 'function' ? props.useProjection('agentPreset') : undefined } catch { preset = undefined }
+      // loop-check is mounted by the Coding preset's focus layer only; hide the switch elsewhere.
+      if (preset === undefined || preset === 'coding') {
+        children.push(h(LoopCheckSwitch, { key: 'loop-check', t, sessionId: props.sessionId, useProjection: props.useProjection, runLoopCheck: props.runLoopCheck }));
+      }
+
       return h('div', {
+        'data-coding-token-panel': '',
         style: {
           display: 'flex', flexDirection: 'column', gap: '4px',
           fontSize: 'var(--dsw-font-xs-13, 12px)',
@@ -139,9 +161,85 @@ window.__ModuleLoader__.load({
       }, children);
     }
 
+    function LoopCheckSwitch(props) {
+      const t = props.t;
+      const sessionId = props.sessionId;
+      const [enabled, setEnabled] = React.useState(false);
+      const [pending, setPending] = React.useState(false);
+      const [ready, setReady] = React.useState(false);
+      const run = props.runLoopCheck;
+      const readState = (res) => {
+        const txt = res && typeof res === 'object' && typeof res.text === 'string' ? res.text : '';
+        if (txt.includes('已开启')) return true;
+        if (txt.includes('已关闭')) return false;
+        return undefined;
+      };
+      React.useEffect(() => {
+        let alive = true;
+        setEnabled(false); setReady(false); setPending(false);
+        if (!sessionId || typeof run !== 'function') return () => { alive = false };
+        Promise.resolve(run('status')).then((res) => {
+          if (!alive) return;
+          setEnabled(readState(res) === true);
+          setReady(true);
+        }, () => { if (alive) setReady(true) });
+        return () => { alive = false };
+      }, [sessionId]);
+      const canToggle = Boolean(sessionId) && typeof run === 'function' && !pending && ready;
+      const onClick = () => {
+        if (!canToggle) return;
+        const next = !enabled;
+        setPending(true);
+        Promise.resolve(run(next ? 'on' : 'off')).then((res) => {
+          const actual = readState(res);
+          if (actual !== undefined) setEnabled(actual);
+          setPending(false);
+        }, () => setPending(false));
+      };
+      return h('div', {
+        'data-coding-loop-check': '',
+        style: {
+          display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '10px',
+          paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-secondary, #eee)',
+        },
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
+          h('span', { style: { fontWeight: 600, color: 'var(--dsw-alias-label-secondary, #666)' } }, t('loop.title')),
+          h('button', {
+            type: 'button', role: 'switch', 'aria-checked': enabled, 'data-coding-loop-check-toggle': '',
+            'aria-label': t('loop.title'), title: t('loop.hint'),
+            disabled: !canToggle,
+            onClick,
+            style: {
+              display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: canToggle ? 'pointer' : 'not-allowed',
+              padding: '2px 10px', borderRadius: '999px', fontSize: '12px', lineHeight: '1.6',
+              fontWeight: 600,
+              // Explicit high-contrast colors: theme aliases here resolve to light-theme
+              // values, which made the label invisible on the dark theme.
+              border: enabled ? '1px solid #2e7d32' : '1px solid #8a8f98',
+              background: enabled ? '#1f5c26' : 'transparent',
+              color: enabled ? '#eaffea' : '#d5d8de',
+            },
+          }, !ready ? '…' : (pending ? '… ' : '') + (enabled ? t('loop.on') : t('loop.off'))),
+        ),
+        h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary, #888)' } }, t('loop.hint')),
+      );
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        // Remote command bridge: the loop-check toggle button executes /loop-check on|off.
+        // Optional: when the host has no remote.commands (e.g. headless), the button stays disabled.
+        let runLoopCheck = () => Promise.resolve({ ok: false, error: { message: 'unavailable' } });
+        try {
+          ctx.inject?.(['remote', 'remote.commands'], child => {
+            const execute = child?.remote?.commands?.execute;
+            if (typeof execute !== 'function') return;
+            runLoopCheck = (sessionId, action) => execute(sessionId, '/loop-check ' + action, []);
+            child.effect?.(() => () => { runLoopCheck = () => Promise.resolve({ ok: false, error: { message: 'unavailable' } }); }, 'coding-token: loop-check command bridge');
+          });
+        } catch (error) { console.error('[coding-token] remote command bridge failed; loop-check button disabled:', error); }
         try {
           ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'coding-token: dictionaries');
           ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
@@ -150,6 +248,7 @@ window.__ModuleLoader__.load({
             order: 60,
             label: () => ctx.locale.bind(NS)('section.title'),
             locale: NS,
+            inject: (sessionId) => ({ sessionId, runLoopCheck: (action) => runLoopCheck(sessionId, action) }),
           }, TokenSection));
         } catch (error) {
           // Declared degradation: a registration failure must not break the client

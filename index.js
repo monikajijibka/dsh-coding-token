@@ -14,11 +14,14 @@ import {
   KEY, STATE_VERSION, emptyState, applyEvent, cacheHitRate, promptTokens, totalTokens, formatSummary,
 } from './stats.js'
 import { collectTeamUsage, renderTeamReport } from './team-usage.js'
-import { startCodingPresetPublisher } from './preset-runtime.js'
+import {
+  CODING_PRESET_ID, loadStaticCodingPreset, loopCheckDefaultOfPreset, startCodingPresetPublisher,
+} from './preset-runtime.js'
 import {
   KEY as WORK_KEY, STATE_VERSION as WORK_STATE_VERSION, emptyWorkState, applyWorkEvent,
   renderWorkState, workStateView,
 } from './work-state.js'
+import { isLoopCheckEnabled, setLoopCheckEnabled, parseLoopCheckInput, nextLoopCheckEnabled } from './loop-check-state.js'
 
 export const name = 'coding-token'
 
@@ -176,6 +179,29 @@ function stableWorkView(state) {
  * @param ctx - Cordis context carrying sessionProjections (and usually commands).
  */
 export async function apply(ctx) {
+  // The /loop-check command is registered at the host level, so it resolves the
+  // default from the published Coding preset and only applies it to a session
+  // actually bound to that preset. Other presets keep the default-off behaviour.
+  let agentPresets
+  let codingPresetRuntime
+  let staticLoopCheckDefault = false
+  try { staticLoopCheckDefault = loopCheckDefaultOfPreset(loadStaticCodingPreset()) } catch {}
+  const loopCheckDefaultFor = (agent) => {
+    try {
+      const session = agent?.session
+      let presetId
+      // A fresh Agent is composed under a preset before its session log records
+      // the selection; the live binding therefore wins when available.
+      try { presetId = agentPresets?.composedPreset?.(agent?.ctx) } catch {}
+      if (presetId == null && session !== undefined) {
+        try { presetId = agentPresets?.presetForSession?.(session) } catch {}
+      }
+      if (presetId !== CODING_PRESET_ID) return false
+      const published = codingPresetRuntime?.lastGood
+      return published === undefined ? staticLoopCheckDefault : loopCheckDefaultOfPreset(published)
+    } catch { return false }
+  }
+
   const handle = await ctx.sessionProjections.register({
     key: KEY,
     stateSchema,
@@ -242,6 +268,30 @@ export async function apply(ctx) {
         }
       },
     }), 'coding-token: /tokens command')
+
+    // /loop-check [on|off|toggle|status]: per-session switch for the loop-check factual reminder.
+    ctx.effect(() => commands.register({
+      definitionId: 'dsh-coding-token/loop-check',
+      name: 'loop-check',
+      description: '查看或切换本会话的循环提醒（loop-check）：/loop-check status|on|off|toggle；默认跟随 Coding 预设（v0.3.0 起开启）',
+      handler: (invocation) => {
+        try {
+          const session = invocation?.agent?.session
+          if (session === undefined) return { kind: 'error', text: '没有可用的会话上下文。' }
+          const action = parseLoopCheckInput(invocation?.rawInput ?? '')
+          if (action === null) return { kind: 'error', text: '用法：/loop-check [status|on|off|toggle]（不带参数为查看状态）' }
+          const current = isLoopCheckEnabled(session, loopCheckDefaultFor(invocation.agent))
+          if (action === 'status') {
+            return { kind: 'success', text: current ? '循环提醒（loop-check）：已开启' : '循环提醒（loop-check）：已关闭' }
+          }
+          const next = nextLoopCheckEnabled(action, current)
+          setLoopCheckEnabled(session, next)
+          return { kind: 'success', text: next ? '循环提醒（loop-check）：已开启' : '循环提醒（loop-check）：已关闭' }
+        } catch (error) {
+          return { kind: 'error', text: '切换循环提醒失败：' + (error instanceof Error ? error.message : String(error)) }
+        }
+      },
+    }), 'coding-token: /loop-check command')
   }
 
   // Publish the Coding preset dynamically from the installed official PTC declaration.
@@ -249,8 +299,10 @@ export async function apply(ctx) {
   // background so apply() never waits for another service or holds the Host boot.
   if (typeof ctx.inject === 'function') {
     ctx.inject(['agentPresets'], (presetCtx) => {
+      agentPresets = presetCtx.agentPresets ?? agentPresets
       try {
         const runtime = startCodingPresetPublisher(presetCtx)
+        codingPresetRuntime = runtime
         if (typeof presetCtx.effect === 'function') {
           presetCtx.effect(() => () => { void runtime.dispose() }, 'coding-token: stop dynamic Coding preset publisher')
         }

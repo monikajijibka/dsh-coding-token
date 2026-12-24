@@ -91,7 +91,7 @@ test('TokenSection renders rows for a populated projection and nothing when empt
     tools: [{ name: 'read_file', calls: 2, errors: 0 }, { name: 'pwsh', calls: 1, errors: 1 }],
     hints: ['缓存命中率偏低：尽量保持前缀稳定。'],
   }
-  const props = { t: (k) => k, useProjection: () => view }
+  const props = { t: (k) => k, useProjection: (key) => key === 'agentPreset' ? 'coding' : view }
   const tree = captured(props)
   assert.ok(tree, 'should render a tree')
   const json = JSON.stringify(tree)
@@ -99,9 +99,12 @@ test('TokenSection renders rows for a populated projection and nothing when empt
   assert.match(json, /75%/) // cache hit
   assert.match(json, /read_file/)
   assert.match(json, /usage\.tools/)
-  // empty projection -> null (section hides itself)
-  assert.equal(captured({ t: (k) => k, useProjection: () => undefined }), null)
-  assert.equal(captured({ t: (k) => k, useProjection: () => ({ usageCalls: 0, toolCalls: 0, turns: 0 }) }), null)
+  // empty token projection -> section still renders the loop-check switch (with no usage rows)
+  const emptyTree = captured({ t: (k) => k, useProjection: (key) => key === 'codingLoopCheck' ? { enabled: false, toggles: 0 } : key === 'agentPreset' ? 'coding' : undefined })
+  assert.ok(emptyTree, 'section stays visible for the loop-check switch even without token usage')
+  const flat = (emptyTree.children || []).flat(Infinity)
+  const loopChild = flat.find(ch => ch && ch.props && ch.props.key === 'loop-check')
+  assert.ok(loopChild && typeof loopChild.type === 'function', 'loop-check switch element is rendered')
 })
 
 test('client registration failure is a documented console-only degradation: caught, logged, panel not registered', () => {

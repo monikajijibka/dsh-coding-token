@@ -1,6 +1,6 @@
 {
   "name": "dsh-coding-token",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "test": "node --test --test-isolation=none",
@@ -25,7 +25,8 @@
     "./focus": "./focus.js",
     "./tool-registry": "./tool-registry.js",
     "./team-usage": "./team-usage.js",
-    "./work-state": "./work-state.js"
+    "./work-state": "./work-state.js",
+    "./loop-check-state": "./loop-check-state.js"
   },
   "files": [
     "index.js",
@@ -47,7 +48,9 @@
     "presets",
     "upstream-contract.js",
     "compatibility.json",
-    "skills"
+    "skills",
+    "loop-check.js",
+    "loop-check-state.js"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.2"

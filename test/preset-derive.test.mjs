@@ -90,7 +90,7 @@ test('deriveCodingPreset applies the Coding-owned rows and excludes schedule/goa
   // coding-focus is appended with its config
   const focus = byId(preset.plugins, 'coding-focus')
   assert.equal(focus.name, 'dsh-coding-token/focus')
-  assert.deepEqual(focus.config, { maxOutputTokens: 32768, progressEverySteps: 5 })
+  assert.deepEqual(focus.config, { maxOutputTokens: 32768, progressEverySteps: 5, loopCheck: true })
   assert.equal(preset.plugins[preset.plugins.length - 1].id, 'coding-focus')
 })
 

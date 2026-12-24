@@ -153,7 +153,7 @@ test('manifest exports ./focus and patch mounts the focus row inside the coding 
   assert.equal(preset.id, 'coding')
   const focusRow = preset.plugins.find(row => row.id === 'coding-focus')
   assert.equal(focusRow.name, 'dsh-coding-token/focus')
-  assert.deepEqual(focusRow.config, { maxOutputTokens: 32768, progressEverySteps: 5 })
+  assert.deepEqual(focusRow.config, { maxOutputTokens: 32768, progressEverySteps: 5, loopCheck: true })
   const registryRow = preset.plugins.find(row => row.id === 'tool-registry-ptc')
   assert.equal(registryRow.name, 'dsh-coding-token/tool-registry')
   const persona = preset.plugins.find(row => row.id === 'persona').config.prefix
@@ -272,7 +272,7 @@ function progressHarness(config) {
 test('progress reminder: context exists by default, stays empty before the quiet threshold, then fires', () => {
   const h = progressHarness()
   assert.ok(h.context, 'coding:progress-reminder context registered')
-  assert.equal(h.listeners.length, 2)
+  assert.equal(h.listeners.length, 3)
   assert.equal(h.context.order, 123)
   assert.equal(h.text(), '')
   for (let i = 0; i < DEFAULT_PROGRESS_QUIET_STEPS - 1; i++) h.toolStep()
@@ -312,7 +312,7 @@ test('progress reminder thresholds are configurable and can be disabled', () => 
   h.toolStep(); assert.match(h.text(), /started this turn with 2 tool steps/)
   h = progressHarness({ progressReminder: false })
   assert.equal(h.context, undefined)
-  assert.equal(h.listeners.length, 1)
+  assert.equal(h.listeners.length, 2)
   h = progressHarness({ progressEverySteps: 0 })
   for (let i = 0; i < DEFAULT_PROGRESS_QUIET_STEPS; i++) h.toolStep()
   assert.match(h.text(), /started this turn with 5 tool steps/)

@@ -28,6 +28,8 @@ export const inject = ['tools', 'systemPrompt']
 
 import { ALLOW_TOOLS, HIDDEN_PER_AGENT_TOOLS, LEGACY_DENY_TOOLS, allowedToolsForPlatform } from './tool-policy.js'
 import { collectTeamUsageCached, reviewBudgetGate, SINGLE_REVIEW_BUDGET, IMPLEMENT_BUDGET } from './team-usage.js'
+import { createLoopMonitor, extractToolFingerprint } from './loop-check.js'
+import { isLoopCheckEnabled } from './loop-check-state.js'
 import { toolCallsOf, parseWorkStateMarker } from './work-state.js'
 
 export { ALLOW_TOOLS, HIDDEN_PER_AGENT_TOOLS, LEGACY_DENY_TOOLS, allowedToolsForPlatform }
@@ -1007,4 +1009,75 @@ export function apply(ctx, config = {}, deps = {}) {
     })
   }
   installReviewBudgetGuard(ctx, deps, warnOnce)
+  // Loop-check factual reminder: the preset default comes from config.loopCheck
+  // (the v0.3.0 Coding preset sets loopCheck: true). A per-session explicit
+  // override from /loop-check on|off or the panel switch wins over that default.
+  // Overrides live in loop-check-state.js for the host process only; nothing is
+  // written into preset/profile config or the session log.
+  {
+    const loopCheckDefault = config?.loopCheck === true
+    const loopConfig = {
+      windowSize: 6,
+      cooldownSteps: typeof config?.loopCheckCooldown === 'number' ? config.loopCheckCooldown : 20,
+      maxPerSession: typeof config?.loopCheckMaxPerSession === 'number' ? config.loopCheckMaxPerSession : 5,
+      minArgRepeat: 4,
+      minConsecWindows: 1,
+      clearRingOnTurn: true,
+    }
+    const loopBySession = new WeakMap()
+    const getLoop = (session) => {
+      let row = loopBySession.get(session)
+      if (row === undefined) {
+        const mon = createLoopMonitor({ ...loopConfig, enabled: false })
+        row = { mon, enabled: loopCheckDefault, frozen: '' }
+        loopBySession.set(session, row)
+      }
+      return row
+    }
+    ctx.on('session/event', (session, event) => {
+      try {
+        if (session === null || typeof session !== 'object' || event === null || typeof event !== 'object') return
+        const row = getLoop(session)
+        const want = isLoopCheckEnabled(session, loopCheckDefault)
+        if (want !== row.enabled) {
+          row.enabled = want
+          row.frozen = ''
+          row.mon.onTurnStart(session)
+        }
+        const type = event.type
+        if (type === 'turn/start' || type === 'turn/end') {
+          row.frozen = ''
+          row.mon.onTurnStart(session)
+          return
+        }
+        if (!row.enabled) return
+        if (type !== 'tool/ptc-dispatch' && type !== 'tool/call') return
+        row.mon.config.enabled = true
+        const it = event.data
+        if (!it) return
+        const fp = extractToolFingerprint(it.name, it.arguments, it.isError, Array.isArray(it.content) ? it.content.map(b => b?.text || '').join('') : '')
+        if (!fp) return
+        const out = row.mon.onToolStep(session, fp)
+        if (out && !row.frozen) row.frozen = out.text
+      } catch (error) {
+        warnOnce('loop-check tracking', error)
+      }
+    })
+    ctx.systemPrompt.context({
+      name: 'coding:loop-check-fact',
+      order: 131,
+      text: (context) => {
+        try {
+          const session = context?.agent?.session
+          if (session === null || typeof session !== 'object') return ''
+          if (!isLoopCheckEnabled(session, loopCheckDefault)) return ''
+          const row = loopBySession.get(session)
+          return row?.frozen || ''
+        } catch (error) {
+          warnOnce('loop-check context', error)
+          return ''
+        }
+      },
+    })
+  }
 }

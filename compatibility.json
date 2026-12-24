@@ -22,7 +22,7 @@
     },
     "staticCoding": {
       "path": "presets/coding-static.json",
-      "sha256": "cb8fe30cad7731ea754933d997ab07b84eb7e2e6e8289431eac8980e969ed00d"
+      "sha256": "5caa244e8911f8f2b3e7db3876b71796c6891a586f5ddfe3c94d3cc066e735ff"
     }
   }
 }

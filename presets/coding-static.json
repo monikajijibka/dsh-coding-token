@@ -161,7 +161,8 @@
       "name": "dsh-coding-token/focus",
       "config": {
         "maxOutputTokens": 32768,
-        "progressEverySteps": 5
+        "progressEverySteps": 5,
+        "loopCheck": true
       }
     }
   ]
