@@ -29,12 +29,12 @@ function surfaceVariant(mutator) {
   return { surface: next, surfaceText: text, compat: nextCompat }
 }
 
-test('upstream contract: v7.19 repository matches rc.4 upstream + positive tool policy without residual warnings', () => {
+test('upstream contract: v7.19 repository matches 0.4.0-rc.1 upstream + positive tool policy without residual warnings', () => {
   const r = run()
   assert.equal(r.ok, true, r.errors.join('\n'))
   assert.deepEqual(r.errors, [])
   assert.deepEqual(r.warnings, [], 'the three historical leaks must all be handled by the new policy')
-  assert.equal(r.stats.knownOfficialTools, 61)
+  assert.equal(r.stats.knownOfficialTools, 72)
   assert.equal(r.stats.allowTools, 29, 'v7.40 added the three host session-reading tools')
   assert.equal(r.stats.hiddenPerAgentTools, 1)
   assert.equal(r.stats.observedVisibleTools, 28)

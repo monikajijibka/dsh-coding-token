@@ -44,7 +44,7 @@ DeepSeek Harness 的编码 Agent 预设插件（bundle，包名 `dsh-coding-toke
 
 ## 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.2`（上游契约快照在 `0.3.0-rc.4` 上验证）
+- DeepSeek Harness `^0.4.0-rc.1`（上游契约快照在 `0.4.0-rc.1` 上验证）
 - Node.js（运行内置脚本与单元测试；这些脚本零第三方依赖）
 
 ## 安装

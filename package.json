@@ -1,6 +1,6 @@
 {
   "name": "dsh-coding-token",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "scripts": {
     "test": "node --test --test-isolation=none",
@@ -53,11 +53,11 @@
     "loop-check-state.js"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-web-app": ">=0.3.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.3.0-rc.1"
+    "@deepseek-ai/dsh-web-app": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

@@ -190,8 +190,8 @@ test('bundle patch mounts the root plugin; the static fallback carries the Codin
   assert.equal(pruner.config.thresholdChars, 4096)
   assert.equal(pruner.config.headChars, 2048)
   assert.equal(pruner.config.tailChars, 512)
-  const delegation = preset.plugins.find(row => row.id === 'delegation')
-  const control = delegation.config.find(row => row.id === 'tool-subagent-control')
+  const control = preset.plugins.find(row => row.id === 'tool-subagent-control')
+  assert.ok(control, 'top-level subagent control row present in static fallback')
   assert.ok(!control.config || control.config.interrupt !== false, 'Coding keeps interrupt_agent enabled')
 })
 

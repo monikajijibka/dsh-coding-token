@@ -42,7 +42,7 @@ test('deriveCodingPreset inherits the official declaration: non-owned rows, rena
   assert.equal(renamedWeb.config.searchTimeoutMs, 12345, 'changed official config is inherited')
   assert.equal(byId(preset.plugins, 'agent-instructions').name, '@deepseek-ai/dsh-agent-instructions')
   assert.ok(byId(preset.plugins, 'time-context'), 'ordinary official row inherited')
-  assert.ok(byId(preset.plugins, 'delegation/tool-subagent'), 'delegation subagent rows inherited')
+  assert.ok(byId(preset.plugins, 'tool-subagent'), 'top-level subagent rows inherited')
   assert.equal(report.source, 'official')
   assert.ok(report.derivedRows > report.excluded.length)
 })
@@ -51,14 +51,12 @@ test('deriveCodingPreset applies the Coding-owned rows and excludes schedule/goa
   const { preset, report } = deriveCodingPreset(official, staticPreset)
   const all = flat(preset.plugins)
   for (const id of EXCLUDED_IDS) {
-    // workflow rows live under delegation in the official document; everything listed must be gone.
     assert.ok(!all.some(entry => entry.id === id), 'excluded id must be absent: ' + id)
   }
   for (const mod of EXCLUDED_MODULES) {
     assert.ok(!all.some(entry => entry.row?.name === mod), 'excluded module must be absent: ' + mod)
   }
   assert.ok(report.excluded.some(entry => entry.startsWith('planning')))
-  assert.ok(report.excluded.some(entry => entry.startsWith('delegation/workflow-ptc')))
   assert.ok(report.excluded.some(entry => entry.startsWith('tool-schedule')))
 
   // persona: official module/name kept, prefix replaced with Coding's
@@ -82,7 +80,7 @@ test('deriveCodingPreset applies the Coding-owned rows and excludes schedule/goa
   assert.ok(byId(preset.plugins, 'compaction/command-compact'))
 
   // subagent-control: official interrupt:false is removed so interrupt_agent is available
-  const control = byId(preset.plugins, 'delegation/tool-subagent-control')
+  const control = byId(preset.plugins, 'tool-subagent-control')
   assert.ok(!control.config || control.config.interrupt !== false)
   // tool-registry-ptc becomes the filtered Coding root in place
   const registry = preset.plugins.find(row => row.id === 'tool-registry-ptc')
@@ -102,6 +100,21 @@ test('deriveCodingPreset excludes renamed rows by module name and keeps official
   const { preset, report } = deriveCodingPreset(upstream, staticPreset)
   assert.ok(!flat(preset.plugins).some(entry => entry.row?.name === '@deepseek-ai/dsh-tool-schedule'), 'module-name exclusion must still drop renamed row')
   assert.ok(report.excluded.some(entry => entry.startsWith('tool-schedule-v2')))
+
+  // Legacy upstream layout: workflow rows nested under a delegation group must still be excluded.
+  const legacy = clone(official)
+  legacy.plugins.push({
+    id: 'delegation', name: 'cordis:group', group: true,
+    config: [
+      { id: 'tool-subagent-control', name: '@deepseek-ai/dsh-tool-subagent-control' },
+      { id: 'workflow-ptc', name: '@deepseek-ai/dsh-workflow-ptc' },
+      { id: 'tool-workflow', name: '@deepseek-ai/dsh-tool-workflow' },
+    ],
+  })
+  const legacyOut = deriveCodingPreset(legacy, staticPreset)
+  assert.ok(!flat(legacyOut.preset.plugins).some(entry => entry.row?.name === '@deepseek-ai/dsh-workflow-ptc'))
+  assert.ok(!flat(legacyOut.preset.plugins).some(entry => entry.row?.name === '@deepseek-ai/dsh-tool-workflow'))
+  assert.ok(legacyOut.report.excluded.some(entry => entry.startsWith('delegation/workflow-ptc')))
 })
 
 test('deriveCodingPreset inserts critical owned rows when the official declaration omits them', () => {

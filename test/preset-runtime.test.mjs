@@ -70,7 +70,7 @@ test('publisher derives Coding from the live official declaration and refreshes 
   const handle = startCodingPresetPublisher(ctx, { staticPreset, parsePresetPatch: parseJson })
   await handle.published
   assert.equal(handle.source, 'live-official-ptc')
-  assert.ok(ctx.logs.some(([kind, text]) => kind === 'info' && text.includes('Coding preset published (source=live-official-ptc') && text.includes('upstreamRows=33') && text.includes('derivedRows=24') && text.includes('excluded=9') && text.includes('tool-registry-ptc')), 'success info log must carry source and derivation summary')
+  assert.ok(ctx.logs.some(([kind, text]) => kind === 'info' && text.includes('Coding preset published (source=live-official-ptc') && text.includes('upstreamRows=31') && text.includes('derivedRows=24') && text.includes('excluded=7') && text.includes('tool-registry-ptc')), 'success info log must carry source and derivation summary')
   const first = state.active.definition
   assert.equal(first.id, 'coding')
   assert.equal(first.name, 'Coding')

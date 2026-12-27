@@ -426,3 +426,14 @@ npm 官方已禁止 API 建号（`PUT /-/user/org.couchdb.user` 返回 403 “Ac
 4. 插件市场目录条目加 `tarball:` 字段指向 **同一仓库** 的 `releases/latest/download/<file>.tgz`（市场会校验 tarball 的 owner/repo 必须等于条目的 url，且只有 `latest/download` 形状能被自动更新识别）。
 
 取 GitHub API token：本机 Git Credential Manager 可用，`git-credential-manager.exe get`（输入 `protocol=https\nhost=github.com\n`）会直接返回 password；不要用 `-c credential.helper=` 覆盖默认 helper，否则拿到的是空。注意 GitHub 账号名是 `monikajijibka`（三个 j 位置容易拼错，API 会返回 404 Not Found）。
+
+## 2026-12-27 DSH 0.4.0-rc.1 升级复核
+
+- **失败现象**：`list_bundles` 中 `@local/dsh-coding-token` 报 `incompatible-version`：`engines.dsh: ^0.3.0-rc.2` 不接受运行时 `0.4.0-rc.1`，`rows: []` 整包被跳过。
+- **版本声明**：`engines.dsh` 改为 `^0.4.0-rc.1`；`peerDependencies` 的 `dsh-web-app` / `dsh-tool-registry-ptc` 改为 `>=0.4.0-rc.1`。
+- **快照刷新**：从安装包 `app.asar` 内 `@deepseek-ai/dsh-web-app/presets/ptc.patch.yml` 与 `@deepseek-ai/dsh-base/cordis.patch.yml` 重新取字节；重扫 `@deepseek-ai/*` 的 `lib/index.js` / `src/**/*.ts` 工具与 section/context 名（补充常量/工厂注册的 `todo_write`、`exit_plan_mode`、`list_host`、`change_host`、`cua_run_code`；排除 `mcp:${server}`、`tool:${toolName}:depth` 动态模板）；`observedVisibleTools` 保留 0.3.0-rc.4 历史证据并在 provenance 注明。
+- **预设变化**：官方 ptc 新增 `progress-updates`（纯 prompt 段落 `behavior:progress-updates`）；`delegation` 分组与 workflow 行移除、subagent 行上移顶层；`presets/coding-static.json` 用新版官方声明重新派生（`upstreamRows=31`、`derivedRows=24`、`excluded=7`）。`preset-derive.js` 的排除表保留旧 workflow id/module 以兼容旧版上游。
+- **升级指南核对**（v0.3.0-rc.4 → v0.4.0-alpha.3）：`agent/request-finish`、`agentCarrier`、`agentLoop.create`、`timer`、`llm/types`、`subagent` 等变化本插件未使用；唯一需迁移的调用面是客户端 `ctx.inject(['remote', 'remote.commands'])` → `['remote', 'remote:commands']`。
+- **生效条件**：`plugin_manager set_bundle` 返回 `restart-required / unmanaged-plugin`，运行中的 DSH 需重启后才会加载新版本插件；重启前 `list_bundles` 已不再报版本错误且出现 `coding-token` 行。
+- **验证**：`npm run check:upstream` OK（verifiedUpstream 0.4.0-rc.1；static modules 20/114；official tools 72；allow 29；hidden 1；expected visible (win) 25；official sections 19；hidden 7）；`npm test` 252 项 251 过 0 失败 1 跳过。
+- **发布**：`0.3.1`（`v0.3.1` tag + GitHub Release，资产 `dsh-coding-token-0.3.1.tgz`）；发布说明见 `docs/RELEASE_NOTES_v0.3.1.md`。本次发布同时把此前未推送的 `0.3.0` loop-check 提交并入 `main`。

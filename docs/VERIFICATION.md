@@ -1003,3 +1003,16 @@ pstack 来源（用户指明的网上资料）：<https://github.com/poteto/plug
 
 ### 未验证/限制
 - 未重启 DSH；提醒措辞与 turn-stopping 兜底未在真实会话实测。
+
+## 2026-12-27 DSH 0.4.0-rc.1 适配验证记录
+
+### 验证命令与结果
+- `npm run check:upstream` → OK exit 0：verifiedUpstream 0.4.0-rc.1；static modules 20/114；official tools 72；allow 29；hidden 1；expected visible (win) 25；official sections 19；hidden 7。
+- `npm test`（`node --test --test-isolation=none`）→ tests 252, pass 251, fail 0, skipped 1。
+- `plugin_manager list_bundles`：`@local/dsh-coding-token` 的 `error.code=incompatible-version` 消失，`rows=[{rowId:'coding-token', moduleName:'dsh-coding-token'}]`。
+- `plugin_manager set_bundle(enabled:true)` → `changed:false, application:'restart-required', restartReason:'unmanaged-plugin'`。
+- 官方包版本：`@deepseek-ai/dsh` / `dsh-web-app` / `dsh-tool-registry-ptc` = 0.4.0-rc.1；插件 `engines.dsh` = `^0.4.0-rc.1`。
+
+### 未验证/限制
+- 未重启用户正在运行的 DSH 主进程，因此新版本插件在当前进程内尚未激活；需用户重启后确认 Coding 会话与界面开关。
+- 隔离虚拟 DSH 启动受沙箱限制（`mkdtemp` 到用户家目录 `.dsh-virtual` 被拒），未完成独立实例实测。

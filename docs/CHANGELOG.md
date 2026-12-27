@@ -1,5 +1,17 @@
 # 开发与验证记录（CHANGELOG）
 
+## 2026-12-27 v0.3.1（DSH 0.4.0-rc.1 适配）
+
+- `package.json` `engines.dsh` 从 `^0.3.0-rc.2` 升到 `^0.4.0-rc.1`，`peerDependencies` 同步到 `>=0.4.0-rc.1`；修复 0.4.0-rc.1 下 bundle 报 `incompatible-version`（`rows: []`）被整体跳过的问题。
+- 上游契约快照刷新到 0.4.0-rc.1：`test/fixtures/upstream/ptc.patch.yml`、`base.cordis.patch.yml`、`surface.json`、`ptc-preset.json` 与 `compatibility.json`（`verifiedUpstream` 0.4.0-rc.1、`observedOn` 2026-12-27、四份 sha256）。
+- 官方工具面变化：新增 `session_search` / `session_event_search` / `session_event_trace` / `session_event_read` / `session_trace`、`terminal_*`（6 个）、`change_host`；移除 `ralph`；`todo_write` / `exit_plan_mode` / `list_host` / `cua_run_code` 仍存在。新增工具按正向白名单默认 filtered。
+- 官方 ptc 预设变化：新增 `progress-updates` 行；`delegation` 分组与 `workflow-ptc` / `tool-workflow` 行移除，subagent 行移到顶层。`presets/coding-static.json` 按新官方声明重新派生（24 行，继承 `progress-updates`）。
+- 官方 prompt 段落：新增 `behavior:progress-updates`，移除 `tool:ralph`；context：`tool-exec-host:current` → `exec-host-policy:current`，新增 `session-environment:other-directories`。
+- 客户端 `ctx.inject(['remote', 'remote.commands'])` 迁移到 `['remote', 'remote:commands']`（0.4.0 起关联服务键名用 `:`；旧写法仅过渡兼容）。
+- 已核对 0.4.0-rc.1 升级指南：`agent/request-finish`、`agentCarrier`、`agentLoop.create`、`timer`、`llm/types` 等变化本插件均未使用；`conversation.session.panel.section` 等客户端槽位名未变。
+- 验证：`npm run check:upstream` OK（verifiedUpstream 0.4.0-rc.1；官方工具 72、段落 19、hidden 7）；`npm test` 252 项 251 过 0 失败 1 跳过；`list_bundles` 中 bundle 不再报 `incompatible-version` 且出现 `coding-token` 行。
+- 包版本从 `0.3.0` 升到 `0.3.1`；发布说明见 `docs/RELEASE_NOTES_v0.3.1.md`；Release 资产 `dsh-coding-token-0.3.1.tgz`；`docs/CATALOG_ENTRY_proposed.yml` 的 tarball 指向 `releases/latest/download/dsh-coding-token-0.3.1.tgz`。
+
 ## 2026-12-24 v0.3.0（循环检测 loop-check）
 
 - 新增 `loop-check.js`：确定性的循环检测状态机（相同调用重复 / 同文件行区间重叠重读 / 相同错误签名重复 / A-B-A 交替），窗口内有编辑即不触发，命中时向会话上下文注入一行固定事实提示；不打断、不评分、不引入任何模型或权重文件。

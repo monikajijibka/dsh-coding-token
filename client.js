@@ -233,7 +233,7 @@ window.__ModuleLoader__.load({
         // Optional: when the host has no remote.commands (e.g. headless), the button stays disabled.
         let runLoopCheck = () => Promise.resolve({ ok: false, error: { message: 'unavailable' } });
         try {
-          ctx.inject?.(['remote', 'remote.commands'], child => {
+      ctx.inject?.(['remote', 'remote:commands'], child => {
             const execute = child?.remote?.commands?.execute;
             if (typeof execute !== 'function') return;
             runLoopCheck = (sessionId, action) => execute(sessionId, '/loop-check ' + action, []);

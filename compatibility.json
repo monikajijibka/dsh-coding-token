@@ -5,24 +5,24 @@
     "preset": "@deepseek-ai/dsh-web-app/presets/ptc.patch.yml",
     "base": "@deepseek-ai/dsh-base/cordis.patch.yml"
   },
-  "verifiedUpstream": "0.3.0-rc.4",
-  "observedOn": "2026-12-18",
+  "verifiedUpstream": "0.4.0-rc.1",
+  "observedOn": "2026-12-27",
   "snapshots": {
     "ptc": {
       "path": "test/fixtures/upstream/ptc.patch.yml",
-      "sha256": "79beac32279a727eb87dff00d0711b0ab993bd2ce079a93c503144692b28f92a"
+      "sha256": "ad708c3b4e9734f90539e2b789838a3d2f049b3e079f89fab0341becde2f945a"
     },
     "base": {
       "path": "test/fixtures/upstream/base.cordis.patch.yml",
-      "sha256": "846fdee7e4847b661d906fdd6fc08c0d267bdade2826da06679a91c91ad7e3fb"
+      "sha256": "ed6e2df2ffe66a7befa0acaa053a8075334585a33088f8008da0f4d6823292a0"
     },
     "surface": {
       "path": "test/fixtures/upstream/surface.json",
-      "sha256": "4e7c58c4cf7d28dae9b6c7ed1c58f1869ec49cd6a650dd7c48e396ff56b2127f"
+      "sha256": "cb3ea502024ac6209da8b377508ecfcb04d9d906824a89571e62390b8cf42c10"
     },
     "staticCoding": {
       "path": "presets/coding-static.json",
-      "sha256": "5caa244e8911f8f2b3e7db3876b71796c6891a586f5ddfe3c94d3cc066e735ff"
+      "sha256": "127035d713f8a2361416e101dd79e8cd0d25897b3cc221f60a11b2fb77bb5380"
     }
   }
 }
